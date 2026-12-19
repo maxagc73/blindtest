@@ -117,17 +117,53 @@ function nextQuotaReset() {
   return d.getTime();
 }
 // Trouve le clip et un point de départ proche du refrain (heuristique : ~35 % de la durée).
+// ---------- choix du clip YouTube ----------
+const fold = x => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  .replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
+// mots qui signalent une autre version que l'originale
+const BAD = ['live', 'concert', 'cover', 'remix', 'karaoke', 'instrumental', 'lyrics', 'lyric', 'paroles', 'letra',
+  'reaction', 'acoustic', 'acoustique', 'sped up', 'slowed', 'nightcore', '8d', 'tutorial', 'piano', 'guitar',
+  'extended', 'medley', 'tribute', 'parody', 'parodie', 'mashup', 'bass boosted', 'reverb', 'unplugged', 'session',
+  'version longue', 'tiktok', 'fan made', 'teaser', 'trailer', 'interview', 'making of', 'behind the scenes', 'shorts'];
+
+// Note un résultat YouTube : plus c'est haut, plus c'est probablement le bon clip
+function scoreVideo(track, v) {
+  const title = fold(v.title), chan = fold(v.channel), artist = fold(track.artist), song = fold(track.title);
+  const own = fold(track.title + ' ' + track.album); // mots déjà présents dans le vrai titre (ex. un morceau « Live »)
+  let sc = 0;
+  if (song && title.includes(song)) sc += 40; else {
+    const w = song.split(' ').filter(x => x.length > 2), hit = w.filter(x => title.includes(x)).length;
+    sc += w.length ? 30 * hit / w.length - 25 : -25;
+  }
+  const mainArtist = artist.split(/ (?:feat|ft|and|x|with) /)[0];
+  if (mainArtist && (title.includes(mainArtist) || chan.replace(/ /g, '').includes(mainArtist.replace(/ /g, '')))) sc += 25; else sc -= 20;
+  if (/vevo$/.test(chan.replace(/ /g, ''))) sc += 20;
+  if (/ topic$/.test(chan)) sc += 5; // audio officiel : bonne version mais image fixe
+  if (/official (music )?video|clip officiel|official clip|music video/.test(title)) sc += 15;
+  for (const b of BAD) if (new RegExp('\\b' + b + '\\b').test(title) && !new RegExp('\\b' + b + '\\b').test(own)) sc -= 35;
+  if (v.dur && track.duration) {
+    const d = Math.abs(v.dur - track.duration);
+    sc += d <= 15 ? 15 : d <= 45 ? 5 : d <= 90 ? -10 : -30; // un clip a souvent une intro, mais pas 3 min de plus
+  }
+  return sc;
+}
+
 async function findClip(track) {
   if (!YT_KEY || DEMO || Date.now() < ytPausedUntil) return null;
   if (clipCache.has(track.id)) return clipCache.get(track.id);
   try {
     const q = `${track.artist} ${track.title} official video`;
-    const s = await getJSON(`https://www.googleapis.com/youtube/v3/search?part=id&type=video&videoEmbeddable=true&videoSyndicated=true&regionCode=${YT_REGION}&maxResults=1&q=${encodeURIComponent(q)}&key=${YT_KEY}`);
-    const vid = s.items && s.items[0] && s.items[0].id.videoId;
-    if (!vid) { clipCache.set(track.id, null); return null; }
-    const v = await getJSON(`https://www.googleapis.com/youtube/v3/videos?part=contentDetails&id=${vid}&key=${YT_KEY}`);
-    const dur = parseIsoDuration(v.items && v.items[0] && v.items[0].contentDetails.duration);
-    const clip = { videoId: vid, start: dur ? Math.max(20, Math.round(dur * 0.35)) : 45 };
+    // même coût de quota pour 1 ou 10 résultats : on en prend 10 et on choisit le meilleur
+    const s = await getJSON(`https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&videoSyndicated=true&regionCode=${YT_REGION}&maxResults=10&q=${encodeURIComponent(q)}&key=${YT_KEY}`);
+    const cands = (s.items || []).map(it => ({ id: it.id.videoId, title: decodeHtml(it.snippet.title), channel: decodeHtml(it.snippet.channelTitle) })).filter(c => c.id);
+    if (!cands.length) { clipCache.set(track.id, null); return null; }
+    const v = await getJSON(`https://www.googleapis.com/youtube/v3/videos?part=contentDetails&id=${cands.map(c => c.id).join(',')}&key=${YT_KEY}`);
+    const durs = new Map((v.items || []).map(it => [it.id, parseIsoDuration(it.contentDetails.duration)]));
+    cands.forEach(c => { c.dur = durs.get(c.id) || 0; c.score = scoreVideo(track, c); });
+    cands.sort((a, b) => b.score - a.score);
+    const best = cands[0];
+    if (best.score < 20) { clipCache.set(track.id, null); return null; } // rien de fiable : on montre la pochette
+    const clip = { videoId: best.id, start: best.dur ? Math.max(20, Math.round(best.dur * 0.35)) : 45 };
     clipCache.set(track.id, clip);
     return clip;
   } catch (e) {
@@ -135,6 +171,10 @@ async function findClip(track) {
     if (/HTTP 403|quota/i.test(e.message)) { ytPausedUntil = nextQuotaReset(); console.warn('Quota YouTube atteint : clips en pause jusqu\'à', new Date(ytPausedUntil).toISOString()); }
     return null;
   }
+}
+
+function decodeHtml(x) {
+  return String(x || '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>');
 }
 
 async function youtubePlaylist(id) {
@@ -212,4 +252,4 @@ async function importPlaylist(url) {
   return pl;
 }
 
-module.exports = { importPlaylist, freshPreview, findClip, cleanTitle, resolveUrl, DEMO, hasYouTube: () => !!YT_KEY && Date.now() >= ytPausedUntil };
+module.exports = { importPlaylist, freshPreview, findClip, scoreVideo, cleanTitle, resolveUrl, DEMO, hasYouTube: () => !!YT_KEY && Date.now() >= ytPausedUntil };
