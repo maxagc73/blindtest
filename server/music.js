@@ -126,24 +126,31 @@ const BAD = ['live', 'concert', 'cover', 'remix', 'karaoke', 'instrumental', 'ly
   'extended', 'medley', 'tribute', 'parody', 'parodie', 'mashup', 'bass boosted', 'reverb', 'unplugged', 'session',
   'version longue', 'tiktok', 'fan made', 'teaser', 'trailer', 'interview', 'making of', 'behind the scenes', 'shorts'];
 
-// Note un résultat YouTube : plus c'est haut, plus c'est probablement le bon clip
+// Note un résultat YouTube : plus c'est haut, plus c'est probablement le bon clip (vidéo, pas image fixe)
+function songMatch(track, v) {
+  const title = fold(v.title), song = fold(track.title);
+  if (song && title.includes(song)) return 1;
+  const w = song.split(' ').filter(x => x.length > 2);
+  return w.length ? w.filter(x => title.includes(x)).length / w.length : 0;
+}
 function scoreVideo(track, v) {
-  const title = fold(v.title), chan = fold(v.channel), artist = fold(track.artist), song = fold(track.title);
+  const title = fold(v.title), chan = fold(v.channel), desc = fold(v.desc), artist = fold(track.artist);
   const own = fold(track.title + ' ' + track.album); // mots déjà présents dans le vrai titre (ex. un morceau « Live »)
   let sc = 0;
-  if (song && title.includes(song)) sc += 40; else {
-    const w = song.split(' ').filter(x => x.length > 2), hit = w.filter(x => title.includes(x)).length;
-    sc += w.length ? 30 * hit / w.length - 25 : -25;
-  }
+  const m = songMatch(track, v);
+  sc += m === 1 ? 40 : 30 * m - 20;
   const mainArtist = artist.split(/ (?:feat|ft|and|x|with) /)[0];
-  if (mainArtist && (title.includes(mainArtist) || chan.replace(/ /g, '').includes(mainArtist.replace(/ /g, '')))) sc += 25; else sc -= 20;
-  if (/vevo$/.test(chan.replace(/ /g, ''))) sc += 20;
-  if (/ topic$/.test(chan)) sc += 5; // audio officiel : bonne version mais image fixe
-  if (/official (music )?video|clip officiel|official clip|music video/.test(title)) sc += 15;
+  if (mainArtist && (title.includes(mainArtist) || chan.replace(/ /g, '').includes(mainArtist.replace(/ /g, '')))) sc += 25; else sc -= 15;
+  if (/vevo$/.test(chan.replace(/ /g, ''))) sc += 25;
+  if (/official (music )?video|clip officiel|official clip|music video|video officielle|videoclip/.test(title)) sc += 30;
+  // image fixe : chaînes « Topic » auto-générées, « Official Audio », visualizer…
+  if (/ topic$/.test(chan) || /provided to youtube by|auto generated/.test(desc)) sc -= 40;
+  if (/\b(official )?audio\b|visuali[sz]er|audio officiel|static|cover art/.test(title)) sc -= 30;
   for (const b of BAD) if (new RegExp('\\b' + b + '\\b').test(title) && !new RegExp('\\b' + b + '\\b').test(own)) sc -= 35;
   if (v.dur && track.duration) {
-    const d = Math.abs(v.dur - track.duration);
-    sc += d <= 15 ? 15 : d <= 45 ? 5 : d <= 90 ? -10 : -30; // un clip a souvent une intro, mais pas 3 min de plus
+    const d = v.dur - track.duration; // un clip a souvent une intro ou une fin plus longue : on tolère large
+    if (d < -40 || d > 300) sc -= 25;
+    if (v.dur > 900) sc -= 40; // concert entier, compilation…
   }
   return sc;
 }
@@ -155,14 +162,15 @@ async function findClip(track) {
     const q = `${track.artist} ${track.title} official video`;
     // même coût de quota pour 1 ou 10 résultats : on en prend 10 et on choisit le meilleur
     const s = await getJSON(`https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&videoSyndicated=true&regionCode=${YT_REGION}&maxResults=10&q=${encodeURIComponent(q)}&key=${YT_KEY}`);
-    const cands = (s.items || []).map(it => ({ id: it.id.videoId, title: decodeHtml(it.snippet.title), channel: decodeHtml(it.snippet.channelTitle) })).filter(c => c.id);
+    const cands = (s.items || []).map(it => ({ id: it.id.videoId, title: decodeHtml(it.snippet.title), channel: decodeHtml(it.snippet.channelTitle), desc: decodeHtml(it.snippet.description) })).filter(c => c.id);
     if (!cands.length) { clipCache.set(track.id, null); return null; }
     const v = await getJSON(`https://www.googleapis.com/youtube/v3/videos?part=contentDetails&id=${cands.map(c => c.id).join(',')}&key=${YT_KEY}`);
     const durs = new Map((v.items || []).map(it => [it.id, parseIsoDuration(it.contentDetails.duration)]));
     cands.forEach(c => { c.dur = durs.get(c.id) || 0; c.score = scoreVideo(track, c); });
     cands.sort((a, b) => b.score - a.score);
     const best = cands[0];
-    if (best.score < 20) { clipCache.set(track.id, null); return null; } // rien de fiable : on montre la pochette
+    // on refuse seulement ce qui n'est clairement pas le bon morceau (sinon mieux vaut un clip qu'une pochette)
+    if (songMatch(track, best) < 0.5 || best.score < -10) { clipCache.set(track.id, null); return null; }
     const clip = { videoId: best.id, start: best.dur ? Math.max(20, Math.round(best.dur * 0.35)) : 45 };
     clipCache.set(track.id, clip);
     return clip;
