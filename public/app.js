@@ -45,7 +45,7 @@ function readSettings(prefix) {
   o.teams = o.teams === 'true'; o.count = +o.count; o.dur = +o.dur;
   return o;
 }
-const saved = store.get('bt-settings') || DEFAULTS;
+const saved = { ...DEFAULTS, ...(store.get('bt-settings') || {}) };
 $('#createSettings').innerHTML = settingsForm('c', saved);
 $('#lobbySettings').innerHTML = settingsForm('l', DEFAULTS);
 $('#lobbySettings').addEventListener('change', () => { const s = readSettings('l'); store.set('bt-settings', s); socket.emit('settings:update', s); });
