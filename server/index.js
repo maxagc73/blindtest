@@ -36,6 +36,7 @@ function sanitizeSettings(s = {}, prev = {}) {
     teams: typeof s.teams === 'boolean' ? s.teams : !!prev.teams,
     count: pick(Number(s.count), [5, 10, 15, 20], prev.count || 10),
     dur: pick(Number(s.dur), [10, 15, 20, 30], prev.dur || 20),
+    start: pick(s.start, ['hook', 'begin'], prev.start || 'hook'),
   };
 }
 
@@ -74,7 +75,7 @@ function viewFor(room, me) {
   };
   if (room.game) v.progress = { i: room.game.i, total: room.game.queue.length };
   if (r && (inRound || room.state === 'reveal')) {
-    v.round = { i: room.game.i, total: room.game.queue.length, startAt: r.startAt, endAt: r.endAt, dur: room.settings.dur, preview: r.preview, options: r.options, seed: r.track.id,
+    v.round = { i: room.game.i, total: room.game.queue.length, startAt: r.startAt, endAt: r.endAt, dur: room.settings.dur, preview: r.preview, begin: r.begin ? Buffer.from(r.begin).toString('base64') : null, options: r.options, seed: r.track.id,
       pre: r.clip ? Buffer.from(JSON.stringify(r.clip)).toString('base64') : null };
     const a = r.answers.get(me.id);
     v.mine = a ? { done: a.done, ft: a.ft, fa: a.fa, pts: a.pts, flash: a.flash, choice: a.choice, rank: a.rank, wrong: a.wrong } : { done: false, spectator: !r.participants.has(me.id) };
@@ -127,21 +128,30 @@ async function nextRound(room) {
     if (!spare) break;
     track = g.queue[g.i] = spare;
   }
+  // mode « début » : on attend la piste YouTube exacte (déjà préchargée le plus souvent)
+  let begin = null;
+  if (room.settings.start === 'begin' && !music.DEMO) {
+    const c = await Promise.race([music.findClip(track).catch(() => null), new Promise(res => setTimeout(() => res(null), 6000))]);
+    begin = c && c.begin || null;
+  }
   if (!rooms.has(room.code) || room.state !== 'loading') return;
   room.played.add(track.id);
+  // on prépare déjà le clip du morceau suivant pour gagner du temps
+  const nxt = g.queue[g.i + 1];
+  if (nxt) setTimeout(() => music.findClip(nxt).catch(() => null), 4000);
   const answerCount = room.settings.answer === 'type' ? 0 : +room.settings.answer;
   const { options, right } = answerCount ? buildOptions(track, g.pool, room.settings.mode, answerCount) : { options: null, right: null };
   const startAt = Date.now() + PRELOAD_MS;
   const participants = new Set([...room.players.values()].filter(p => p.connected).map(p => p.id));
   room.players.forEach(p => { p.pre = p.game; p.last = 0; });
-  room.round = { track, preview, options, right, startAt, endAt: startAt + room.settings.dur * 1000, ranks: { t: 0, a: 0 }, answers: new Map(), participants, order: [] };
+  room.round = { track, preview, begin, options, right, startAt, endAt: startAt + room.settings.dur * 1000, ranks: { t: 0, a: 0 }, answers: new Map(), participants, order: [] };
   room.state = 'round';
   room.timer = setTimeout(() => endRound(room), room.round.endAt - Date.now() + 300);
   broadcast(room);
   // on cherche le clip pendant la manche pour que les téléphones puissent le précharger
   const round = room.round;
   round.clipP = music.findClip(track).then(clip => {
-    round.clip = clip;
+    round.clip = clip && clip.videoId ? clip : null;
     if (clip && room.round === round && room.state === 'round') broadcast(room);
     return clip;
   }).catch(() => null);
@@ -192,7 +202,8 @@ async function endRound(room) {
   clearTimeout(room.timer);
   room.state = 'reveal';
   const r = room.round, t = r.track;
-  const clip = r.clip !== undefined ? r.clip : await Promise.race([r.clipP || music.findClip(t), new Promise(res => setTimeout(() => res(null), 3000))]);
+  let clip = r.clip !== undefined ? r.clip : await Promise.race([r.clipP || music.findClip(t), new Promise(res => setTimeout(() => res(null), 3000))]);
+  if (clip && !clip.videoId) clip = null;
   const order = r.order.map(id => { const a = r.answers.get(id); const p = room.players.get(id); return { id, name: p ? p.name : '?', ms: a.elapsed, flash: a.flash, pts: a.pts }; });
   room.reveal = { title: t.title, artist: t.artist, album: t.album, cover: t.cover, deezerId: t.id, clip, order, right: r.right, last: room.game.i === room.game.queue.length - 1, nextAt: Date.now() + REVEAL_MS };
   room.game.history.push({ title: t.title, artist: t.artist, deezerId: t.id, first: order[0] ? order[0].name : null, firstMs: order[0] ? order[0].ms : null, found: order.length });

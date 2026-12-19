@@ -31,8 +31,9 @@ const GROUPS = [
   ['teams', 'Équipes', [['false', 'Chacun pour soi'], ['true', '2 équipes']]],
   ['count', 'Morceaux', [['5', '5'], ['10', '10'], ['15', '15'], ['20', '20']]],
   ['dur', 'Temps par morceau', [['10', '10 s'], ['15', '15 s'], ['20', '20 s'], ['30', '30 s']]],
+  ['start', 'Extrait', [['hook', 'Refrain', 'Le cœur du morceau'], ['begin', 'Début', 'Dès la 1re note']]],
 ];
-const DEFAULTS = { room: 'same', mode: 'title', answer: '4', teams: false, count: 10, dur: 20 };
+const DEFAULTS = { room: 'same', mode: 'title', answer: '4', teams: false, count: 10, dur: 20, start: 'hook' };
 function settingsForm(prefix, s) {
   return GROUPS.map(([k, label, opts]) => `<div class="field"><span>${label}</span><div class="seg">${opts.map(([v, t, sub]) =>
     `<label><input type="radio" name="${prefix}-${k}" value="${v}" ${String(s[k]) === v ? 'checked' : ''}>${t}${sub ? `<small>${sub}</small>` : ''}</label>`).join('')}</div></div>`).join('')
@@ -57,7 +58,8 @@ audio.preload = 'auto';
 let actx = null, synthStop = null, audioTimer = null, ytPlayer = null, unlocked = false;
 const SILENT = 'data:audio/wav;base64,UklGRkQDAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YSADAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA==';
 const unlockAudio = new Audio();   // élément séparé : débloquer le son ne doit jamais couper la musique en cours
-let wantPlaying = false;           // la musique de la manche doit-elle être en train de jouer ?
+let wantPlaying = false;
+let bgPlayer = null, bgTimer = null; // lecteur YouTube invisible du mode « début »           // la musique de la manche doit-elle être en train de jouer ?
 function unlock() {
   try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state !== 'running') actx.resume(); } catch {}
   if (unlocked) return;
@@ -73,6 +75,7 @@ let preKey = null, preReady = false, preFailed = false;   // clip préchargé : 
 function stopAudio(keepClip) {
   wantPlaying = false;
   clearTimeout(audioTimer);
+  stopBegin();
   try { audio.pause(); } catch {}
   if (synthStop) { synthStop(); synthStop = null; }
   if (!keepClip && ytPlayer) { try { ytPlayer.destroy(); } catch {} ytPlayer = null; preKey = null; preReady = false; }
@@ -100,6 +103,38 @@ function prepareClip(key, clip) {
     });
   });
 }
+// Mode « début » : la piste YouTube démarre à 0:00 pile au top départ (chargée en muet pendant le compte à rebours)
+function stopBegin() {
+  clearTimeout(bgTimer);
+  if (bgPlayer) { try { bgPlayer.destroy(); } catch {} bgPlayer = null; }
+}
+function playBegin(videoId, startAt, fallback) {
+  stopBegin();
+  $('#ytBegin').innerHTML = '<div id="ytb"></div>';
+  let ready = false, started = false;
+  const go = () => {
+    if (started || !bgPlayer) return; started = true;
+    try { bgPlayer.seekTo(Math.max(0, (now() - startAt) / 1000), true); bgPlayer.unMute(); bgPlayer.setVolume(100); bgPlayer.playVideo(); } catch {}
+    setTimeout(() => { try { if (bgPlayer && (bgPlayer.isMuted() || bgPlayer.getPlayerState() !== 1)) $('#soundGate').hidden = false; } catch {} }, 1500);
+  };
+  loadYT().then(YT => {
+    if (!YT) return fallback();
+    bgPlayer = new YT.Player('ytb', {
+      videoId, width: 240, height: 240,
+      playerVars: { autoplay: 1, mute: 1, start: 0, playsinline: 1, controls: 0, rel: 0, disablekb: 1 },
+      events: {
+        onReady: e => { e.target.mute(); e.target.playVideo(); },
+        onStateChange: e => {
+          // YouTube charge le début en muet, puis on attend le top départ à 0:00
+          if (e.data === 1 && !ready && !started) { ready = true; if (startAt - now() > 150) { e.target.pauseVideo(); e.target.seekTo(0, true); } }
+        },
+        onError: () => { stopBegin(); fallback(); },
+      },
+    });
+    bgTimer = setTimeout(go, Math.max(0, startAt - now()));
+  });
+}
+
 function playAt(preview, startAt, seed) {
   const go = () => {
     if (preview) {
@@ -112,7 +147,7 @@ function playAt(preview, startAt, seed) {
   const d = startAt - now();
   if (d > 0) audioTimer = setTimeout(go, d); else go();
 }
-$('#soundBtn').addEventListener('click', () => { $('#soundGate').hidden = true; unlock(); audio.play().catch(() => {}); if (ytPlayer) try { ytPlayer.unMute(); ytPlayer.playVideo(); } catch {} });
+$('#soundBtn').addEventListener('click', () => { $('#soundGate').hidden = true; unlock(); audio.play().catch(() => {}); if (ytPlayer) try { ytPlayer.unMute(); ytPlayer.playVideo(); } catch {} if (bgPlayer) try { bgPlayer.unMute(); bgPlayer.setVolume(100); bgPlayer.playVideo(); } catch {} });
 
 // petit synthé pour le mode démo (pas d'extrait Deezer)
 function synth(seed) {
@@ -235,7 +270,7 @@ function renderLobby() {
     qrCode = S.code; $('#qr').innerHTML = '';
     try { new QRCode($('#qr'), { text: link, width: 128, height: 128, colorDark: '#121433', colorLight: '#ffffff' }); } catch { $('#qr').hidden = true; }
   }
-  $('#setChips').innerHTML = [s.room === 'same' ? 'Même pièce' : 'En ligne', modeTxt[s.mode], ansTxt[s.answer], s.teams ? '2 équipes' : 'Chacun pour soi', s.count + ' morceaux', s.dur + ' s'].map(x => `<span>${esc(x)}</span>`).join('');
+  $('#setChips').innerHTML = [s.room === 'same' ? 'Même pièce' : 'En ligne', modeTxt[s.mode], ansTxt[s.answer], s.teams ? '2 équipes' : 'Chacun pour soi', s.count + ' morceaux', s.dur + ' s', s.start === 'begin' ? 'Dès le début' : 'Refrain'].map(x => `<span>${esc(x)}</span>`).join('');
   $('#hostSettings').hidden = !host;
   if (host && !$('#lobbySettings').contains(document.activeElement)) {
     for (const [k] of GROUPS) { const el = document.querySelector(`input[name=l-${k}][value="${String(s[k])}"]`); if (el) el.checked = true; }
@@ -292,7 +327,11 @@ function renderRound() {
   if (key !== roundKey) {
     roundKey = key; revealKey = null;
     stopAudio();
-    if (audioHere()) playAt(r.preview, r.startAt, r.seed);
+    if (audioHere()) {
+      let begin = null; try { begin = r.begin ? atob(r.begin) : null; } catch {}
+      if (begin) playBegin(begin, r.startAt, () => playAt(r.preview, r.startAt, r.seed));
+      else playAt(r.preview, r.startAt, r.seed);
+    }
     $('#feedback').textContent = '';
     $('#guess').value = '';
     $('#opts').className = 'opts';
@@ -305,6 +344,7 @@ function renderRound() {
   sp.innerHTML = s.room === 'same'
     ? (isHost() ? '🔈 <b>Ton écran diffuse le son</b> pour toute la pièce : branche-le sur une enceinte.' : `🔈 Le son sort de <b>l'écran de ${esc(hostName)}</b>. Ton téléphone sert de manette.`)
     : '🎧 <b>En ligne</b> : le morceau démarre en même temps chez tout le monde.';
+  if (s.start === 'begin' && !r.begin) sp.innerHTML += '<br><small>Début introuvable pour ce morceau : extrait Deezer à la place.</small>';
   $('#ask').textContent = s.mode === 'title' ? 'Quel est le titre ?' : s.mode === 'artist' ? "Qui est l'artiste ?" : 'Titre et artiste ?';
   const typed = !r.options;
   $('#opts').hidden = typed;

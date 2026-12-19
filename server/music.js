@@ -207,8 +207,16 @@ async function findClip(track) {
     // une vidéo non officielle n'est gardée que si elle est vraiment propre ; sinon la pochette
     const reject = songMatch(track, best) < 0.5 || (!best.official && best.score < 25) || best.score < -10;
     logClip(track, { result: reject ? 'pochette' : best.id, cands: cands.map(c => ({ id: c.id, score: c.score, off: c.official, dur: c.dur, title: c.title, channel: c.channel })) });
-    if (reject) { clipCache.set(track.id, null); return null; }
     const clip = { videoId: best.id, start: best.dur ? Math.max(20, Math.round(best.dur * 0.35)) : 45 };
+    // mode « début » : il faut l'enregistrement studio exact (même durée), qui démarre à la 1re note
+    const own = fold(track.title + ' ' + track.album);
+    const exact = cands.filter(c => c.dur && track.duration && Math.abs(c.dur - track.duration) <= 12 && songMatch(track, c) >= 0.5
+      && !BAD.some(b => new RegExp('\\b' + b + '\\b').test(fold(c.title)) && !new RegExp('\\b' + b + '\\b').test(own)))
+      .map(c => ({ c, k: (/ topic$/.test(fold(c.channel)) ? 40 : 0) + (c.official ? 20 : 0) + (/\baudio\b/.test(fold(c.title)) ? 15 : 0) - Math.abs(c.dur - track.duration) }))
+      .sort((a, b) => b.k - a.k);
+    if (exact.length) clip.begin = exact[0].c.id;
+    if (reject) { clip.videoId = null; } // pas de clip fiable : pochette, mais la piste « début » reste utilisable
+    if (!clip.videoId && !clip.begin) { clipCache.set(track.id, null); return null; }
     clipCache.set(track.id, clip);
     return clip;
   } catch (e) {
