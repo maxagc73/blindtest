@@ -65,7 +65,7 @@ function unlock() {
 document.addEventListener('pointerdown', unlock, { once: false, passive: true });
 const audioHere = () => S && (S.settings.room === 'online' || S.hostId === S.meId);
 
-let preKey = null, preReady = false;   // clip préchargé : pour quel morceau, et prêt ou non
+let preKey = null, preReady = false, preFailed = false;   // clip préchargé : pour quel morceau, et prêt ou non
 function stopAudio(keepClip) {
   clearTimeout(audioTimer);
   try { audio.pause(); } catch {}
@@ -76,7 +76,7 @@ function stopAudio(keepClip) {
 function prepareClip(key, clip) {
   if (preKey === key) return;
   if (ytPlayer) { try { ytPlayer.destroy(); } catch {} ytPlayer = null; }
-  preKey = key; preReady = false;
+  preKey = key; preReady = false; preFailed = false;
   $('#clipMedia').innerHTML = '<div id="yt"></div>';
   loadYT().then(YT => {
     if (!YT || preKey !== key) return;
@@ -85,6 +85,7 @@ function prepareClip(key, clip) {
       playerVars: { start: clip.start, autoplay: 1, playsinline: 1, controls: 0, rel: 0, modestbranding: 1, mute: 1 },
       events: {
         onReady: e => { e.target.mute(); e.target.playVideo(); },
+        onError: () => { if (preKey === key) { preFailed = true; if (show.cur === 'reveal') showCover(); } },
         onStateChange: e => {
           if (e.data === YT.PlayerState.PLAYING && !preReady && preKey === key && show.cur !== 'reveal') {
             preReady = true; e.target.pauseVideo(); e.target.seekTo(clip.start, true);
@@ -376,7 +377,8 @@ function renderReveal() {
   const key = v.deezerId + ':' + (S.progress ? S.progress.i : 0);
   if (key !== revealKey) {
     revealKey = key;
-    const preloaded = v.clip && ytPlayer && preKey === roundKey;
+    const preloaded = v.clip && ytPlayer && preKey === roundKey && !preFailed;
+    const clipBroken = v.clip && preKey === roundKey && preFailed;
     roundKey = null;
     stopAudio(preloaded); startTicker();
     $('#floaters').innerHTML = '';
@@ -388,7 +390,7 @@ function renderReveal() {
         ytPlayer.playVideo();
         if (audioHere()) setTimeout(() => { if (ytPlayer && ytPlayer.isMuted && ytPlayer.isMuted()) addUnmute(); }, 1200);
       } catch {}
-    } else if (v.clip) {
+    } else if (v.clip && !clipBroken) {
       media.innerHTML = '<div id="yt"></div>';
       loadYT().then(YT => {
         if (!YT || revealKey !== key) return;
@@ -396,6 +398,7 @@ function renderReveal() {
           videoId: v.clip.videoId,
           playerVars: { start: v.clip.start, autoplay: 1, playsinline: 1, controls: 0, rel: 0, modestbranding: 1, mute: 1 },
           events: {
+            onError: () => { if (revealKey === key) showCover(); },
             onReady: e => {
               e.target.playVideo();
               if (audioHere()) {
@@ -406,11 +409,7 @@ function renderReveal() {
           },
         });
       });
-    } else {
-      const c = v.cover ? `url("${encodeURI(v.cover)}")` : 'none';
-      media.innerHTML = `<div class="cover" style="background-image:${c}"></div>${v.cover ? `<div class="coverimg" style="background-image:${c}"></div>` : ''}`;
-      if (audioHere() && S.round) playAt(S.round.preview, now(), S.round.seed);
-    }
+    } else showCover();
   }
   $('#ansT').textContent = v.title;
   $('#ansA').textContent = v.artist + (v.album ? ' · ' + v.album : '');
@@ -420,6 +419,14 @@ function renderReveal() {
   $('#nextBtn').hidden = !isHost();
   $('#nextBtn').textContent = v.last ? 'Voir le classement' : 'Morceau suivant';
   tick();
+}
+// Pas de clip (ou clip bloqué) : pochette floutée en fond + extrait Deezer rejoué
+function showCover() {
+  const v = S && S.reveal; if (!v) return;
+  if (ytPlayer) { try { ytPlayer.destroy(); } catch {} ytPlayer = null; }
+  const c = v.cover ? `url("${encodeURI(v.cover)}")` : 'none';
+  $('#clipMedia').innerHTML = `<div class="cover" style="background-image:${c}"></div>${v.cover ? `<div class="coverimg" style="background-image:${c}"></div>` : ''}`;
+  if (audioHere() && S.round) playAt(S.round.preview, now(), S.round.seed);
 }
 function addUnmute() {
   if ($('#clip .unmute')) return;

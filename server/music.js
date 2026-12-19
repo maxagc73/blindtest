@@ -5,6 +5,7 @@ const path = require('path');
 
 const DEMO = process.env.DEMO_MUSIC === '1';
 const YT_KEY = process.env.YOUTUBE_API_KEY || '';
+const YT_REGION = process.env.YOUTUBE_REGION || 'FR';   // clips visibles dans ce pays
 const SP_ID = process.env.SPOTIFY_CLIENT_ID || '';
 const SP_SECRET = process.env.SPOTIFY_CLIENT_SECRET || '';
 const DZ = 'https://api.deezer.com';
@@ -121,7 +122,7 @@ async function findClip(track) {
   if (clipCache.has(track.id)) return clipCache.get(track.id);
   try {
     const q = `${track.artist} ${track.title} official video`;
-    const s = await getJSON(`https://www.googleapis.com/youtube/v3/search?part=id&type=video&videoEmbeddable=true&maxResults=1&q=${encodeURIComponent(q)}&key=${YT_KEY}`);
+    const s = await getJSON(`https://www.googleapis.com/youtube/v3/search?part=id&type=video&videoEmbeddable=true&videoSyndicated=true&regionCode=${YT_REGION}&maxResults=1&q=${encodeURIComponent(q)}&key=${YT_KEY}`);
     const vid = s.items && s.items[0] && s.items[0].id.videoId;
     if (!vid) { clipCache.set(track.id, null); return null; }
     const v = await getJSON(`https://www.googleapis.com/youtube/v3/videos?part=contentDetails&id=${vid}&key=${YT_KEY}`);
