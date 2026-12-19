@@ -108,25 +108,25 @@ function stopBegin() {
   clearTimeout(bgTimer);
   if (bgPlayer) { try { bgPlayer.destroy(); } catch {} bgPlayer = null; }
 }
-function playBegin(videoId, startAt, fallback) {
+function playBegin(videoId, startAt, fallback, base = 0) {
   stopBegin();
   $('#ytBegin').innerHTML = '<div id="ytb"></div>';
   let ready = false, started = false;
   const go = () => {
     if (started || !bgPlayer) return; started = true;
-    try { bgPlayer.seekTo(Math.max(0, (now() - startAt) / 1000), true); bgPlayer.unMute(); bgPlayer.setVolume(100); bgPlayer.playVideo(); } catch {}
+    try { bgPlayer.seekTo(base + Math.max(0, (now() - startAt) / 1000), true); bgPlayer.unMute(); bgPlayer.setVolume(100); bgPlayer.playVideo(); } catch {}
     setTimeout(() => { try { if (bgPlayer && (bgPlayer.isMuted() || bgPlayer.getPlayerState() !== 1)) $('#soundGate').hidden = false; } catch {} }, 1500);
   };
   loadYT().then(YT => {
     if (!YT) return fallback();
     bgPlayer = new YT.Player('ytb', {
       videoId, width: 240, height: 240,
-      playerVars: { autoplay: 1, mute: 1, start: 0, playsinline: 1, controls: 0, rel: 0, disablekb: 1 },
+      playerVars: { autoplay: 1, mute: 1, start: Math.floor(base), playsinline: 1, controls: 0, rel: 0, disablekb: 1 },
       events: {
         onReady: e => { e.target.mute(); e.target.playVideo(); },
         onStateChange: e => {
           // YouTube charge le début en muet, puis on attend le top départ à 0:00
-          if (e.data === 1 && !ready && !started) { ready = true; if (startAt - now() > 150) { e.target.pauseVideo(); e.target.seekTo(0, true); } }
+          if (e.data === 1 && !ready && !started) { ready = true; if (startAt - now() > 150) { e.target.pauseVideo(); e.target.seekTo(base, true); } }
         },
         onError: () => { stopBegin(); fallback(); },
       },
@@ -329,7 +329,7 @@ function renderRound() {
     stopAudio();
     if (audioHere()) {
       let begin = null; try { begin = r.begin ? atob(r.begin) : null; } catch {}
-      if (begin) playBegin(begin, r.startAt, () => playAt(r.preview, r.startAt, r.seed));
+      if (begin) playBegin(begin, r.startAt, () => playAt(r.preview, r.startAt, r.seed), r.beginAt || 0);
       else playAt(r.preview, r.startAt, r.seed);
     }
     $('#feedback').textContent = '';
@@ -507,7 +507,7 @@ function renderEnd() {
   $('#gamesPlayed').textContent = `· ${S.games} partie${S.games > 1 ? 's' : ''}`;
   $('#recap').innerHTML = (S.history || []).map(h => {
     const q = encodeURIComponent(h.title + ' ' + h.artist);
-    return `<li><div><b>${esc(h.title)} · ${esc(h.artist)}</b><span class="who">${h.first ? `Trouvé en premier par ${esc(h.first)} en ${secs(h.firstMs)} · ${h.found} bonne${h.found > 1 ? 's' : ''} réponse${h.found > 1 ? 's' : ''}` : "Personne n'a trouvé"}</span></div><div class="lnk"><a href="https://www.deezer.com/track/${encodeURIComponent(h.deezerId)}" target="_blank" rel="noopener">Deezer</a><a href="https://www.youtube.com/results?search_query=${q}" target="_blank" rel="noopener">YouTube</a></div></li>`;
+    return `<li><div><b>${esc(h.title)} · ${esc(h.artist)}</b><span class="who">${h.first ? `Trouvé en premier par ${esc(h.first)} en ${secs(h.firstMs)} · ${h.found} bonne${h.found > 1 ? 's' : ''} réponse${h.found > 1 ? 's' : ''}` : "Personne n'a trouvé"}</span></div><div class="lnk">${String(h.deezerId).startsWith('yt:') ? `<a href="https://www.youtube.com/watch?v=${encodeURIComponent(String(h.deezerId).slice(3))}" target="_blank" rel="noopener">Vidéo</a>` : `<a href="https://www.deezer.com/track/${encodeURIComponent(h.deezerId)}" target="_blank" rel="noopener">Deezer</a>`}<a href="https://www.youtube.com/results?search_query=${q}" target="_blank" rel="noopener">YouTube</a></div></li>`;
   }).join('');
   const hostName = (S.players.find(p => p.id === S.hostId) || {}).name || "l'hôte";
   $('#endActions').innerHTML = isHost()

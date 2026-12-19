@@ -92,7 +92,7 @@ async function deezerPlaylist(kind, id) {
 
 // L'URL de l'extrait expire au bout de ~15 min : on la redemande juste avant chaque manche.
 async function freshPreview(trackId) {
-  if (DEMO) return null;
+  if (DEMO || String(trackId).startsWith('yt:')) return null;
   const t = await getJSON(`${DZ}/track/${trackId}`);
   return t.preview || null;
 }
@@ -189,6 +189,8 @@ function logClip(track, entry) {
   clipLog.length = Math.min(clipLog.length, 60);
 }
 async function findClip(track) {
+  // morceau venant d'une playlist YouTube : la vidéo est déjà choisie, aucune requête
+  if (track.yt) return { videoId: track.yt.id, start: track.yt.dur ? Math.max(20, Math.round(track.yt.dur * 0.35)) : 45, begin: track.yt.id };
   if (!YT_KEY || DEMO) return null;
   if (Date.now() < ytPausedUntil) { logClip(track, { result: 'quota épuisé, en pause' }); return null; }
   if (clipCache.has(track.id)) return clipCache.get(track.id);
@@ -232,23 +234,59 @@ function decodeHtml(x) {
   return String(x || '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>');
 }
 
+// ---------- playlist YouTube : chaque vidéo de la playlist EST le clip (aucune recherche, presque pas de quota) ----------
+// Coût : 1 unité pour 50 vidéos (liste) + 1 unité pour 50 vidéos (durées). Une playlist de 400 titres ≈ 16 unités.
+function parseVideoTitle(title, channel) {
+  let t = String(title || '')
+    .replace(/\s*[([][^)\]]*(official|officiel|clip|video|vidéo|audio|lyrics?|paroles|hd|4k|remaster|visuali[sz]er|explicit|music)[^)\]]*[)\]]/gi, '')
+    .replace(/\s*\|.*$/, '').replace(/\s{2,}/g, ' ').trim();
+  const chan = String(channel || '').replace(/\s*-\s*topic$/i, '').replace(/vevo$/i, '').trim();
+  const m = t.match(/^(.+?)\s+[-–—]\s+(.+)$/);
+  if (m) return { artist: m[1].trim(), title: m[2].replace(/["“”]/g, '').trim() };
+  return { artist: chan, title: t.replace(/["“”]/g, '').trim() }; // chaînes « Topic » : le titre seul, l'artiste = la chaîne
+}
 async function youtubePlaylist(id) {
   if (!YT_KEY) throw new Error("Les playlists YouTube demandent une clé API YouTube (voir le README).");
+  if (Date.now() < ytPausedUntil) throw new Error('Quota YouTube du jour atteint : réessaie demain (vers 9 h).');
   const items = [];
-  let token = '';
-  do {
-    const r = await getJSON(`https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&maxResults=50&playlistId=${id}&pageToken=${token}&key=${YT_KEY}`);
-    items.push(...(r.items || []));
-    token = r.nextPageToken || '';
-  } while (token && items.length < 200);
-  const tracks = [];
-  for (const it of items) {
-    const raw = it.snippet.title.replace(/\s*[([].*?(official|clip|video|audio|lyrics|hd|4k).*?[)\]]/gi, '');
-    const t = await deezerSearch(raw).catch(() => null);
-    if (t) tracks.push(t);
-    await sleep(120);
+  let token = '', name = 'Playlist YouTube';
+  try {
+    const meta = await getJSON(`https://www.googleapis.com/youtube/v3/playlists?part=snippet&id=${id}&key=${YT_KEY}`);
+    if (meta.items && meta.items[0]) name = meta.items[0].snippet.title;
+    do {
+      const r = await getJSON(`https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&maxResults=50&playlistId=${id}&pageToken=${token}&key=${YT_KEY}`);
+      items.push(...(r.items || []));
+      token = r.nextPageToken || '';
+    } while (token && items.length < 500);
+  } catch (e) {
+    if (/HTTP 404/.test(e.message)) throw new Error('Playlist YouTube introuvable : vérifie qu\'elle est publique ou « non répertoriée ».');
+    if (/HTTP 403|HTTP 429/.test(e.message)) throw new Error('Quota YouTube du jour atteint : réessaie demain (vers 9 h).');
+    throw e;
   }
-  return { name: 'Playlist YouTube', tracks };
+  const vids = items.map(it => ({ id: it.snippet.resourceId && it.snippet.resourceId.videoId, title: decodeHtml(it.snippet.title), channel: decodeHtml(it.snippet.videoOwnerChannelTitle || ''),
+    thumb: it.snippet.thumbnails && ((it.snippet.thumbnails.high || it.snippet.thumbnails.medium || it.snippet.thumbnails.default || {}).url) }))
+    .filter(v => v.id && !/^(private|deleted) video$/i.test(v.title));
+  // durées et vidéos lisibles hors de YouTube (1 unité pour 50)
+  const info = new Map();
+  for (let i = 0; i < vids.length; i += 50) {
+    const r = await getJSON(`https://www.googleapis.com/youtube/v3/videos?part=contentDetails,status&id=${vids.slice(i, i + 50).map(v => v.id).join(',')}&key=${YT_KEY}`).catch(() => ({ items: [] }));
+    for (const it of r.items || []) info.set(it.id, { dur: parseIsoDuration(it.contentDetails.duration), ok: it.status.embeddable !== false && it.status.privacyStatus !== 'private' });
+  }
+  const tracks = [];
+  for (const v of vids) {
+    const inf = info.get(v.id);
+    if (!inf || !inf.ok) continue;
+    const parsed = parseVideoTitle(v.title, v.channel);
+    let t = null;
+    // on cherche le même morceau sur Deezer (gratuit) pour avoir des titres propres et l'extrait « refrain »
+    const d = await deezerSearch(`${parsed.artist} ${parsed.title}`).catch(() => null);
+    if (d && (fold(v.title).includes(fold(d.title)) || fold(d.title).includes(fold(parsed.title))) && (fold(v.title + ' ' + v.channel).includes(fold(d.artist).split(' ').sort((x, y) => y.length - x.length)[0]))) t = d;
+    if (!t) t = { id: 'yt:' + v.id, title: cleanTitle(parsed.title), artist: parsed.artist, album: '', cover: v.thumb || '', duration: inf.dur, hasPreview: false };
+    t.yt = { id: v.id, dur: inf.dur };
+    if (t.title && t.artist) tracks.push(t);
+    await sleep(110); // Deezer : max ~50 requêtes / 5 s
+  }
+  return { name, tracks };
 }
 
 // ---------- Spotify (optionnel, expérimental) ----------
@@ -301,7 +339,7 @@ async function importPlaylist(url) {
   else if (r.source === 'youtube') pl = await youtubePlaylist(r.id);
   else pl = await spotifyPlaylist(r.id);
   // on ne garde que les titres qui ont un extrait écoutable
-  pl.tracks = pl.tracks.filter(t => t.hasPreview && t.title && t.artist);
+  pl.tracks = pl.tracks.filter(t => (t.hasPreview || t.yt) && t.title && t.artist);
   if (!pl.tracks.length) throw new Error('Aucun morceau écoutable trouvé dans cette playlist.');
   pl.source = r.source;
   return pl;

@@ -75,7 +75,7 @@ function viewFor(room, me) {
   };
   if (room.game) v.progress = { i: room.game.i, total: room.game.queue.length };
   if (r && (inRound || room.state === 'reveal')) {
-    v.round = { i: room.game.i, total: room.game.queue.length, startAt: r.startAt, endAt: r.endAt, dur: room.settings.dur, preview: r.preview, begin: r.begin ? Buffer.from(r.begin).toString('base64') : null, options: r.options, seed: r.track.id,
+    v.round = { i: room.game.i, total: room.game.queue.length, startAt: r.startAt, endAt: r.endAt, dur: room.settings.dur, preview: r.preview, begin: r.begin ? Buffer.from(r.begin).toString('base64') : null, beginAt: r.beginAt || 0, options: r.options, seed: r.track.id,
       pre: r.clip ? Buffer.from(JSON.stringify(r.clip)).toString('base64') : null };
     const a = r.answers.get(me.id);
     v.mine = a ? { done: a.done, ft: a.ft, fa: a.fa, pts: a.pts, flash: a.flash, choice: a.choice, rank: a.rank, wrong: a.wrong } : { done: false, spectator: !r.participants.has(me.id) };
@@ -123,16 +123,20 @@ async function nextRound(room) {
   let track = g.queue[g.i], preview = null;
   for (let tries = 0; tries < 4; tries++) {
     try { preview = await music.freshPreview(track.id); } catch (e) { console.warn('Extrait :', e.message); }
-    if (preview || music.DEMO) break;
+    if (preview || music.DEMO || track.yt) break; // un morceau YouTube se joue même sans extrait Deezer
     const spare = g.pool.find(t => !g.queue.includes(t) && !room.played.has(t.id));
     if (!spare) break;
     track = g.queue[g.i] = spare;
   }
   // mode « début » : on attend la piste YouTube exacte (déjà préchargée le plus souvent)
-  let begin = null;
+  // son YouTube pendant la manche : mode « début » (0:00), ou morceau YouTube sans extrait Deezer (au refrain)
+  let begin = null, beginAt = 0;
   if (room.settings.start === 'begin' && !music.DEMO) {
     const c = await Promise.race([music.findClip(track).catch(() => null), new Promise(res => setTimeout(() => res(null), 6000))]);
     begin = c && c.begin || null;
+  } else if (!preview && track.yt) {
+    const c = await music.findClip(track);
+    begin = c.videoId; beginAt = c.start;
   }
   if (!rooms.has(room.code) || room.state !== 'loading') return;
   room.played.add(track.id);
@@ -144,7 +148,7 @@ async function nextRound(room) {
   const startAt = Date.now() + PRELOAD_MS;
   const participants = new Set([...room.players.values()].filter(p => p.connected).map(p => p.id));
   room.players.forEach(p => { p.pre = p.game; p.last = 0; });
-  room.round = { track, preview, begin, options, right, startAt, endAt: startAt + room.settings.dur * 1000, ranks: { t: 0, a: 0 }, answers: new Map(), participants, order: [] };
+  room.round = { track, preview, begin, beginAt, options, right, startAt, endAt: startAt + room.settings.dur * 1000, ranks: { t: 0, a: 0 }, answers: new Map(), participants, order: [] };
   room.state = 'round';
   room.timer = setTimeout(() => endRound(room), room.round.endAt - Date.now() + 300);
   broadcast(room);
