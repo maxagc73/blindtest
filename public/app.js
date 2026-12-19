@@ -55,18 +55,23 @@ $('#hostName').value = name0; $('#joinName').value = name0;
 const audio = new Audio();
 audio.preload = 'auto';
 let actx = null, synthStop = null, audioTimer = null, ytPlayer = null, unlocked = false;
-const SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
+const SILENT = 'data:audio/wav;base64,UklGRkQDAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YSADAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA==';
+const unlockAudio = new Audio();   // élément séparé : débloquer le son ne doit jamais couper la musique en cours
+let wantPlaying = false;           // la musique de la manche doit-elle être en train de jouer ?
 function unlock() {
-  try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); } catch {}
+  try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state !== 'running') actx.resume(); } catch {}
   if (unlocked) return;
-  audio.src = SILENT;
-  audio.play().then(() => { unlocked = true; }).catch(() => {});
+  unlocked = true;
+  try { unlockAudio.src = SILENT; unlockAudio.play().catch(() => {}); } catch {}
+  // si la musique devait jouer mais a été bloquée par le téléphone, ce toucher la relance
+  if (wantPlaying && audio.paused && audio.src) audio.play().catch(() => {});
 }
-document.addEventListener('pointerdown', unlock, { once: false, passive: true });
+document.addEventListener('pointerdown', () => { unlock(); if (wantPlaying && audio.paused && audio.src) audio.play().catch(() => {}); }, { passive: true });
 const audioHere = () => S && (S.settings.room === 'online' || S.hostId === S.meId);
 
 let preKey = null, preReady = false, preFailed = false;   // clip préchargé : pour quel morceau, et prêt ou non
 function stopAudio(keepClip) {
+  wantPlaying = false;
   clearTimeout(audioTimer);
   try { audio.pause(); } catch {}
   if (synthStop) { synthStop(); synthStop = null; }
@@ -98,6 +103,7 @@ function prepareClip(key, clip) {
 function playAt(preview, startAt, seed) {
   const go = () => {
     if (preview) {
+      wantPlaying = true;
       audio.currentTime = Math.max(0, (now() - startAt) / 1000);
       audio.play().catch(() => { $('#soundGate').hidden = false; });
     } else synthStop = synth(seed);
@@ -106,7 +112,7 @@ function playAt(preview, startAt, seed) {
   const d = startAt - now();
   if (d > 0) audioTimer = setTimeout(go, d); else go();
 }
-$('#soundBtn').addEventListener('click', () => { $('#soundGate').hidden = true; unlocked = true; audio.play().catch(() => {}); if (ytPlayer) try { ytPlayer.unMute(); ytPlayer.playVideo(); } catch {} });
+$('#soundBtn').addEventListener('click', () => { $('#soundGate').hidden = true; unlock(); audio.play().catch(() => {}); if (ytPlayer) try { ytPlayer.unMute(); ytPlayer.playVideo(); } catch {} });
 
 // petit synthé pour le mode démo (pas d'extrait Deezer)
 function synth(seed) {
@@ -331,6 +337,10 @@ function tick() {
   if (!S) return;
   if (S.state === 'round' && S.round) {
     const r = S.round, t = now();
+    if (wantPlaying && audio.paused && !audio.ended && audio.src && t < r.endAt - 300 && !tick.retry) {
+      tick.retry = true;
+      audio.play().catch(() => {}).finally(() => setTimeout(() => (tick.retry = false), 1000));
+    }
     const before = r.startAt - t;
     $('#countdown').hidden = before <= 0;
     if (before > 0) $('#countdown').textContent = Math.ceil(before / 1000);
