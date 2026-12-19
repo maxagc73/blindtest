@@ -1,0 +1,19 @@
+{
+  "name": "blindtest-entre-amis",
+  "version": "1.0.0",
+  "description": "Blind test multijoueur entre amis : rooms avec code, playlists Deezer, extraits synchronisés, clip YouTube au refrain.",
+  "main": "server/index.js",
+  "private": true,
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "DEMO_MUSIC=1 node server/index.js",
+    "test": "node test/game.test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "socket.io": "^4.8.1"
+  }
+}

@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: blindtest-entre-amis
+    runtime: node
+    region: frankfurt
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: YOUTUBE_API_KEY
+        sync: false

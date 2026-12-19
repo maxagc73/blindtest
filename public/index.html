@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2340ff">
+<title>Blind test entre amis</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="banner" id="offline" hidden>Connexion perdue… reconnexion en cours</div>
+<header>
+  <a class="logo" href="/"><i></i>BLIND TEST</a>
+  <div class="roomtag" id="roomtag" hidden></div>
+</header>
+
+<main>
+
+<!-- ACCUEIL -->
+<section class="screen on" id="s-home">
+  <div class="hero">
+    <div>
+      <h1>Qui reconnaît le morceau en premier&nbsp;?</h1>
+      <p>Dans la même pièce autour d'une enceinte, ou chacun chez soi. Crée une room, partage le code, et enchaînez les parties.</p>
+      <div class="choices">
+        <button class="btn-sun big" data-go="create">Créer une room</button>
+        <button class="btn-ghost big" data-go="join">Rejoindre avec un code</button>
+      </div>
+      <p class="hint" id="demoNote" hidden style="color:#dfe3ff;margin-top:16px">Mode démo : playlist d'exemple et petit synthé à la place des extraits Deezer.</p>
+    </div>
+    <svg class="vinyl spin" viewBox="0 0 200 200" aria-hidden="true">
+      <circle cx="100" cy="100" r="98" fill="#0b0c1a"/>
+      <g fill="none" stroke="#2a2d48" stroke-width="1.2"><circle cx="100" cy="100" r="88"/><circle cx="100" cy="100" r="78"/><circle cx="100" cy="100" r="68"/><circle cx="100" cy="100" r="58"/><circle cx="100" cy="100" r="48"/></g>
+      <path d="M40 60 A70 70 0 0 1 90 32" stroke="#fff" stroke-opacity=".25" stroke-width="6" fill="none" stroke-linecap="round"/>
+      <circle cx="100" cy="100" r="34" fill="#ffd23f"/><circle cx="100" cy="100" r="34" fill="none" stroke="#ff5d73" stroke-width="5" stroke-dasharray="10 8"/>
+      <circle cx="100" cy="100" r="5" fill="#0b0c1a"/>
+    </svg>
+  </div>
+</section>
+
+<!-- CRÉER -->
+<section class="screen" id="s-create">
+  <form class="form card" id="createForm">
+    <h2>Nouvelle room</h2>
+    <label class="field"><span>Ton pseudo (l'hôte joue aussi)</span><input type="text" id="hostName" maxlength="16" placeholder="Ex. Sam" autocomplete="nickname" required></label>
+    <div id="createSettings"></div>
+    <p class="hint" style="margin:0">Tu ajouteras les playlists dans la salle d'attente. Les autres joueurs pourront aussi ajouter les leurs.</p>
+    <p class="err" id="createErr"></p>
+    <div class="row"><button type="button" class="btn-ghost" data-go="home">Retour</button><button class="btn-blue" type="submit">Créer la room</button></div>
+  </form>
+</section>
+
+<!-- REJOINDRE -->
+<section class="screen" id="s-join">
+  <form class="form card" id="joinForm">
+    <h2>Rejoindre une room</h2>
+    <label class="field"><span>Code de la room</span><input type="text" id="joinCode" class="code-input" maxlength="4" placeholder="K7QF" autocomplete="off" autocapitalize="characters" required></label>
+    <label class="field"><span>Ton pseudo</span><input type="text" id="joinName" maxlength="16" placeholder="Ex. Sam" autocomplete="nickname" required></label>
+    <p class="err" id="joinErr"></p>
+    <div class="row"><button type="button" class="btn-ghost" data-go="home">Retour</button><button class="btn-blue" type="submit">Entrer</button></div>
+  </form>
+</section>
+
+<!-- SALLE D'ATTENTE -->
+<section class="screen" id="s-lobby">
+  <div class="lobby">
+    <div>
+      <div class="codebox">
+        <div class="join-wrap">
+          <div class="qr" id="qr" aria-label="QR code pour rejoindre"></div>
+          <div><div style="font-weight:700;opacity:.85">Code de la room</div><div class="code" id="codeBig">----</div><p style="margin:0">Scanne le QR ou entre le code</p></div>
+        </div>
+        <div class="share"><button class="btn-ghost" id="copyLink" type="button">Copier le lien</button></div>
+        <div class="chips" id="setChips"></div>
+      </div>
+      <div class="card settings-card" id="hostSettings" hidden>
+        <h3>Réglages</h3>
+        <div id="lobbySettings"></div>
+      </div>
+    </div>
+    <div class="side">
+      <div class="card">
+        <h3>Playlists</h3>
+        <ul class="plist" id="plList"></ul>
+        <form class="addpl" id="plForm"><input type="text" id="plUrl" placeholder="Lien Deezer, YouTube ou Spotify" autocomplete="off"><button class="btn-blue" type="submit" id="plBtn">Ajouter</button></form>
+        <p class="hint" id="plHelp" style="margin:8px 0 0">Le jeu pioche au hasard dans toutes les playlists de la room.</p>
+        <p class="err" id="plErr"></p>
+      </div>
+      <div class="card">
+        <h3>Joueurs <span id="pcount"></span></h3>
+        <ul class="plist" id="players"></ul>
+        <button class="btn-ghost" id="teamSwitch" type="button" hidden style="margin-top:12px;color:var(--cink)">Changer d'équipe</button>
+      </div>
+      <div>
+        <p class="err" id="lobbyErr" style="color:var(--sun)"></p>
+        <button class="btn-sun big" id="startBtn" type="button" style="width:100%" hidden>Lancer la partie</button>
+        <p id="lobbyWait" style="text-align:center"></p>
+        <button class="btn-ghost" id="leaveBtn" type="button" style="width:100%;margin-top:10px">Quitter la room</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- MANCHE -->
+<section class="screen" id="s-round">
+  <div class="game">
+    <div class="stage">
+      <div class="top"><span id="rndNo"></span><span id="rndTime"></span></div>
+      <div class="speaker" id="speaker"></div>
+      <svg class="vinyl" viewBox="0 0 200 200" aria-hidden="true" id="vinyl">
+        <circle cx="100" cy="100" r="98" fill="#0b0c1a"/>
+        <g fill="none" stroke="#2a2d48" stroke-width="1.2"><circle cx="100" cy="100" r="88"/><circle cx="100" cy="100" r="78"/><circle cx="100" cy="100" r="68"/><circle cx="100" cy="100" r="58"/><circle cx="100" cy="100" r="48"/></g>
+        <path d="M40 60 A70 70 0 0 1 90 32" stroke="#fff" stroke-opacity=".25" stroke-width="6" fill="none" stroke-linecap="round"/>
+        <circle cx="100" cy="100" r="34" fill="#ffd23f"/><text x="100" y="108" text-anchor="middle" font-size="26" font-weight="900" fill="#121433" font-family="Rubik">?</text>
+      </svg>
+      <div class="countdown" id="countdown" hidden></div>
+      <div class="bar"><i id="timeBar"></i></div>
+      <div class="ask" id="ask"></div>
+      <div class="found" id="foundChips"></div>
+      <div class="opts" id="opts"></div>
+      <form class="guess" id="guessForm" autocomplete="off" hidden>
+        <input type="text" id="guess" placeholder="Ta réponse…" enterkeyhint="send" autocapitalize="off" autocorrect="off" spellcheck="false">
+        <button class="btn-sun" type="submit">OK</button>
+      </form>
+      <div class="feedback" id="feedback"></div>
+      <button class="btn-ghost" id="pass" type="button" hidden style="min-height:40px;font-size:15px">Je passe</button>
+    </div>
+    <div class="card board">
+      <h3>Cette partie</h3>
+      <div class="teams" id="liveTeams"></div>
+      <ul class="lb" id="liveBoard"></ul>
+      <button class="btn-ghost" id="stopBtn" type="button" hidden style="margin-top:12px;color:var(--mute);min-height:40px;font-size:14px">Arrêter la partie</button>
+    </div>
+  </div>
+</section>
+
+<!-- RÉVÉLATION -->
+<section class="screen" id="s-reveal">
+  <div class="reveal">
+    <div>
+      <div class="clip" id="clip">
+        <div id="clipMedia"></div>
+        <div class="floaters" id="floaters"></div>
+        <div class="answer"><h2 id="ansT"></h2><p id="ansA"></p></div>
+      </div>
+      <div class="reacts" id="reacts"></div>
+      <ul class="order" id="order"></ul>
+      <div class="next"><button class="btn-sun" id="nextBtn" type="button" hidden>Morceau suivant</button><span id="nextIn"></span></div>
+    </div>
+    <div class="card board">
+      <h3>Après ce morceau</h3>
+      <div class="teams" id="revTeams"></div>
+      <ul class="lb" id="revBoard"></ul>
+    </div>
+  </div>
+</section>
+
+<!-- FIN -->
+<section class="screen" id="s-end">
+  <h2 class="end-title" id="endTitle">Fin de la partie</h2>
+  <div class="podium" id="podium"></div>
+  <div class="ends">
+    <div class="card board"><h3>Classement de la partie</h3><div class="teams" id="endTeams"></div><ul class="lb" id="gameBoard"></ul></div>
+    <div class="card board"><h3>Classement global de la room <span class="hint" id="gamesPlayed"></span></h3><div class="teams" id="roomTeams"></div><ul class="lb" id="roomBoard"></ul></div>
+  </div>
+  <div class="card recap"><h3>Morceaux de la partie</h3><ol id="recap"></ol></div>
+  <div class="endact" id="endActions"></div>
+</section>
+
+</main>
+
+<div class="overlay" id="soundGate" hidden>
+  <div><p>Ce téléphone doit pouvoir jouer la musique. Touche le bouton pour activer le son.</p><button class="btn-sun big" id="soundBtn" type="button">Activer le son</button></div>
+</div>
+<div class="toast" id="toast" hidden></div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>
