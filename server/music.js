@@ -169,15 +169,22 @@ function scoreVideo(track, v) {
   return sc;
 }
 
+// journal des derniers choix de clip (diagnostic, aucune requête YouTube en plus)
+const clipLog = [];
+function logClip(track, entry) {
+  clipLog.unshift({ at: new Date().toISOString(), track: `${track.artist} - ${track.title}`, album: track.album, dur: track.duration, ...entry });
+  clipLog.length = Math.min(clipLog.length, 60);
+}
 async function findClip(track) {
-  if (!YT_KEY || DEMO || Date.now() < ytPausedUntil) return null;
+  if (!YT_KEY || DEMO) return null;
+  if (Date.now() < ytPausedUntil) { logClip(track, { result: 'quota épuisé, en pause' }); return null; }
   if (clipCache.has(track.id)) return clipCache.get(track.id);
   try {
     const q = `${track.artist} ${track.title} official video`;
     // même coût de quota pour 1 ou 10 résultats : on en prend 10 et on choisit le meilleur
     const s = await getJSON(`https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&videoSyndicated=true&regionCode=${YT_REGION}&maxResults=10&q=${encodeURIComponent(q)}&key=${YT_KEY}`);
     const cands = (s.items || []).map(it => ({ id: it.id.videoId, title: decodeHtml(it.snippet.title), channel: decodeHtml(it.snippet.channelTitle), desc: decodeHtml(it.snippet.description) })).filter(c => c.id);
-    if (!cands.length) { clipCache.set(track.id, null); return null; }
+    if (!cands.length) { logClip(track, { result: 'aucun résultat' }); clipCache.set(track.id, null); return null; }
     const v = await getJSON(`https://www.googleapis.com/youtube/v3/videos?part=contentDetails&id=${cands.map(c => c.id).join(',')}&key=${YT_KEY}`);
     const durs = new Map((v.items || []).map(it => [it.id, parseIsoDuration(it.contentDetails.duration)]));
     cands.forEach((c, i) => { c.dur = durs.get(c.id) || 0; c.score = scoreVideo(track, c) + (10 - i); }); // petit bonus pour l'ordre de YouTube
@@ -185,12 +192,15 @@ async function findClip(track) {
     const best = cands[0];
     // on refuse seulement ce qui n'est clairement pas le bon morceau (sinon mieux vaut un clip qu'une pochette)
     // une vidéo non officielle n'est gardée que si elle est vraiment propre ; sinon la pochette
-    if (songMatch(track, best) < 0.5 || (!best.official && best.score < 25) || best.score < -10) { clipCache.set(track.id, null); return null; }
+    const reject = songMatch(track, best) < 0.5 || (!best.official && best.score < 25) || best.score < -10;
+    logClip(track, { result: reject ? 'pochette' : best.id, cands: cands.map(c => ({ id: c.id, score: c.score, off: c.official, dur: c.dur, title: c.title, channel: c.channel })) });
+    if (reject) { clipCache.set(track.id, null); return null; }
     const clip = { videoId: best.id, start: best.dur ? Math.max(20, Math.round(best.dur * 0.35)) : 45 };
     clipCache.set(track.id, clip);
     return clip;
   } catch (e) {
     console.warn('YouTube :', e.message);
+    logClip(track, { result: 'erreur : ' + e.message.slice(0, 200) });
     if (/HTTP 403|quota/i.test(e.message)) { ytPausedUntil = nextQuotaReset(); console.warn('Quota YouTube atteint : clips en pause jusqu\'à', new Date(ytPausedUntil).toISOString()); }
     return null;
   }
@@ -275,4 +285,4 @@ async function importPlaylist(url) {
   return pl;
 }
 
-module.exports = { importPlaylist, freshPreview, findClip, scoreVideo, cleanTitle, resolveUrl, DEMO, hasYouTube: () => !!YT_KEY && Date.now() >= ytPausedUntil };
+module.exports = { clipLog, importPlaylist, freshPreview, findClip, scoreVideo, cleanTitle, resolveUrl, DEMO, hasYouTube: () => !!YT_KEY && Date.now() >= ytPausedUntil };

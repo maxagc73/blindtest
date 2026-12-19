@@ -16,6 +16,7 @@ const EMOJIS = ['🔥', '😂', '😱', '👏', '🎉'];
 const app = express();
 app.use(express.static(path.join(__dirname, '..', 'public')));
 app.get('/api/info', (req, res) => res.json({ demo: music.DEMO, youtube: music.hasYouTube() }));
+app.get('/api/debug/clips', (req, res) => res.json(music.clipLog));
 app.get('/r/:code', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'index.html')));
 const server = http.createServer(app);
 const io = new Server(server, { pingInterval: 10000, pingTimeout: 20000 });
