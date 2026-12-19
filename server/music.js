@@ -143,6 +143,8 @@ function officialChannel(track, v) {
   const artists = [track.artist, ...String(track.artist).split(/\s*(?:,|&| feat\.? | ft\.? | x | and | et )\s*/i)].map(squash).filter(x => x.length >= 3);
   return !!c && artists.some(a => c === a || (c.length >= 4 && (c.includes(a) || a.includes(c))));
 }
+// chaînes de maisons de disques : leurs clips sont les officiels même si la chaîne n'a pas le nom de l'artiste
+const LABELS = /(fueled by ramen|warner|atlantic|interscope|columbia|rca records|sony music|universal music|island records|def jam|capitol|parlophone|republic records|epic records|elektra|because music|ed banger|polydor|virgin|emi|mercury|xl recordings|domino|sub pop|roadrunner|spinnin|armada|monstercat|ultra music|big beat|nettwerk|believe|wagram|play two|tf1 musique|barclay|caroline|motown|geffen|astralwerks|ninja tune|warp records|rhino|legacy recordings|top dawg|young money|cash money|aftermath|mom\+pop|300 entertainment|asylum|nuclear blast|epitaph|fearless|rise records|hopeless|kitsune|record makers|pias|naive)/;
 function scoreVideo(track, v) {
   const title = fold(v.title), chan = fold(v.channel), desc = fold(v.desc), artist = fold(track.artist);
   const own = fold(track.title + ' ' + track.album); // mots déjà présents dans le vrai titre (ex. un morceau « Live »)
@@ -150,7 +152,8 @@ function scoreVideo(track, v) {
   const m = songMatch(track, v);
   sc += m === 1 ? 40 : 30 * m - 20;
   v.official = officialChannel(track, v);
-  if (v.official) sc += 80; // priorité absolue : la chaîne officielle de l'artiste
+  if (v.official) sc += 80; // priorité : la chaîne officielle de l'artiste
+  else if (LABELS.test(chan)) { v.official = true; sc += 60; }
   else {
     sc -= 30; // vidéo d'un inconnu : seulement si rien d'officiel
     const mainArtist = artist.split(/ (?:feat|ft|and|x|with) /)[0];
@@ -160,7 +163,17 @@ function scoreVideo(track, v) {
   // image fixe : chaînes « Topic » auto-générées, « Official Audio », visualizer…
   if (/ topic$/.test(chan) || /provided to youtube by|auto generated/.test(desc)) sc -= 40;
   if (/\b(official )?audio\b|visuali[sz]er|audio officiel|static|cover art/.test(title)) sc -= 30;
-  for (const b of BAD) if (new RegExp('\\b' + b + '\\b').test(title) && !new RegExp('\\b' + b + '\\b').test(own)) sc -= 35;
+  // autre version (live, remix, paroles, fan…) : rédhibitoire, même sur la chaîne officielle
+  for (const b of BAD) if (new RegExp('\\b' + b + '\\b').test(title) && !new RegExp('\\b' + b + '\\b').test(own)) sc -= 100;
+  if (/\bx\b/.test(title) && !/\bx\b/.test(own + ' ' + artist)) sc -= 100; // mashup « A x B »
+  // mots en trop avant le titre (« Fergie - TOO MUCH x London Bridge ») : probablement un autre morceau
+  const song = fold(track.title), at = title.indexOf(song);
+  if (song && at > 0) {
+    let before = ' ' + title.slice(0, at) + ' ';
+    for (const a of [artist, ...artist.split(/ (?:feat|ft|and|x|with|et) /), 'the', 'official', 'video', 'clip']) if (a) before = before.split(' ' + a + ' ').join(' ');
+    const extra = before.trim().split(' ').filter(w => w.length > 1 && !/^\d+k$|^hd$/.test(w)).length;
+    sc -= 40 * Math.min(extra, 3);
+  }
   if (v.dur && track.duration) {
     const d = v.dur - track.duration; // un clip a souvent une intro ou une fin plus longue : on tolère large
     if (d < -40 || d > 300) sc -= 25;
@@ -189,7 +202,7 @@ async function findClip(track) {
     const durs = new Map((v.items || []).map(it => [it.id, parseIsoDuration(it.contentDetails.duration)]));
     cands.forEach((c, i) => { c.dur = durs.get(c.id) || 0; c.score = scoreVideo(track, c) + (10 - i); }); // petit bonus pour l'ordre de YouTube
     cands.sort((a, b) => b.score - a.score);
-    const best = cands[0];
+    const best = cands.find(c => songMatch(track, c) >= 0.5) || cands[0]; // le meilleur qui est bien le bon morceau
     // on refuse seulement ce qui n'est clairement pas le bon morceau (sinon mieux vaut un clip qu'une pochette)
     // une vidéo non officielle n'est gardée que si elle est vraiment propre ; sinon la pochette
     const reject = songMatch(track, best) < 0.5 || (!best.official && best.score < 25) || best.score < -10;
@@ -201,7 +214,8 @@ async function findClip(track) {
   } catch (e) {
     console.warn('YouTube :', e.message);
     logClip(track, { result: 'erreur : ' + e.message.slice(0, 200) });
-    if (/HTTP 403|quota/i.test(e.message)) { ytPausedUntil = nextQuotaReset(); console.warn('Quota YouTube atteint : clips en pause jusqu\'à', new Date(ytPausedUntil).toISOString()); }
+    if (/HTTP 429/.test(e.message)) ytPausedUntil = Date.now() + 10 * 60 * 1000; // quota ou limite : on réessaie dans 10 min
+    else if (/HTTP 403|quota/i.test(e.message)) { ytPausedUntil = nextQuotaReset(); console.warn('Quota YouTube atteint : clips en pause jusqu\'à', new Date(ytPausedUntil).toISOString()); }
     return null;
   }
 }
