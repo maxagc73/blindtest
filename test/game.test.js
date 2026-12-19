@@ -33,6 +33,14 @@ for (const mode of ['title', 'artist', 'both']) for (const k of [4, 6]) {
   ok(new Set(options.map(norm)).size === k, 'pas de doublon');
 }
 
+// mode titre + artiste : jamais deux propositions avec le même titre
+for (let i = 0; i < 200; i++) {
+  const t = pool[i % pool.length];
+  const { options } = buildOptions(t, pool, 'both', 6);
+  const titles = options.map(o => norm(o.split(' — ')[0]));
+  ok(new Set(titles).size === titles.length, 'titres tous différents');
+}
+
 // points
 const p = (rank, players, ms, half) => points({ rank, players, elapsedMs: ms, half }).pts;
 ok(p(1, 5, 5000) === 1000, '1er');

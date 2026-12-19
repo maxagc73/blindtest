@@ -34,12 +34,9 @@ const label = (t, mode) => mode === 'title' ? t.title : mode === 'artist' ? t.ar
 function buildOptions(track, pool, mode, count) {
   const right = label(track, mode);
   const set = new Set([right]);
-  if (mode === 'both') {
-    // piège : bon titre, mauvais artiste
-    const wrongArtist = shuffle([...new Set(pool.map(t => t.artist))].filter(a => norm(a) !== norm(track.artist)))[0];
-    if (wrongArtist) set.add(`${track.title} — ${wrongArtist}`);
-  }
-  const candidates = shuffle(pool.filter(t => t.id !== track.id).map(t => label(t, mode)));
+  // Pas de leurre "bon titre + mauvais artiste" : ça désignerait le bon titre.
+  // Chaque proposition est un vrai morceau de la playlist, avec un titre différent de la bonne réponse.
+  const candidates = shuffle(pool.filter(t => t.id !== track.id && norm(t.title) !== norm(track.title)).map(t => label(t, mode)));
   for (const c of candidates) {
     if (set.size >= count) break;
     if ([...set].some(x => norm(x) === norm(c))) continue;
