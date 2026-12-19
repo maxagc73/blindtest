@@ -124,7 +124,8 @@ const fold = x => String(x || '').toLowerCase().normalize('NFD').replace(/[\u030
 const BAD = ['live', 'concert', 'cover', 'remix', 'karaoke', 'instrumental', 'lyrics', 'lyric', 'paroles', 'letra',
   'reaction', 'acoustic', 'acoustique', 'sped up', 'slowed', 'nightcore', '8d', 'tutorial', 'piano', 'guitar',
   'extended', 'medley', 'tribute', 'parody', 'parodie', 'mashup', 'bass boosted', 'reverb', 'unplugged', 'session',
-  'version longue', 'tiktok', 'fan made', 'teaser', 'trailer', 'interview', 'making of', 'behind the scenes', 'shorts'];
+  'version longue', 'tiktok', 'fan made', 'fanmade', 'teaser', 'trailer', 'interview', 'making of', 'behind the scenes', 'shorts',
+  'amv', 'gmv', 'mmd', 'edit', 'animation', 'animated', 'fortnite', 'minecraft', 'roblox', 'sonic', 'anime', 'meme', 'dance', 'choreography', 'choregraphie', 'just dance'];
 
 // Note un résultat YouTube : plus c'est haut, plus c'est probablement le bon clip (vidéo, pas image fixe)
 function songMatch(track, v) {
@@ -133,15 +134,28 @@ function songMatch(track, v) {
   const w = song.split(' ').filter(x => x.length > 2);
   return w.length ? w.filter(x => title.includes(x)).length / w.length : 0;
 }
+// La chaîne est-elle celle de l'artiste ? (« Black Eyed Peas », « BlackEyedPeasVEVO », « Angèle Officiel »…)
+const squash = x => fold(x).replace(/\bthe\b/g, '').replace(/ /g, '');
+function officialChannel(track, v) {
+  const chan = fold(v.channel);
+  if (/ topic$/.test(chan)) return false; // chaîne auto-générée, image fixe
+  const c = squash(v.channel).replace(/(vevo|officiel|official|offical|music|musique|tv|channel|chaine)/g, '');
+  const artists = [track.artist, ...String(track.artist).split(/\s*(?:,|&| feat\.? | ft\.? | x | and | et )\s*/i)].map(squash).filter(x => x.length >= 3);
+  return !!c && artists.some(a => c === a || (c.length >= 4 && (c.includes(a) || a.includes(c))));
+}
 function scoreVideo(track, v) {
   const title = fold(v.title), chan = fold(v.channel), desc = fold(v.desc), artist = fold(track.artist);
   const own = fold(track.title + ' ' + track.album); // mots déjà présents dans le vrai titre (ex. un morceau « Live »)
   let sc = 0;
   const m = songMatch(track, v);
   sc += m === 1 ? 40 : 30 * m - 20;
-  const mainArtist = artist.split(/ (?:feat|ft|and|x|with) /)[0];
-  if (mainArtist && (title.includes(mainArtist) || chan.replace(/ /g, '').includes(mainArtist.replace(/ /g, '')))) sc += 25; else sc -= 15;
-  if (/vevo$/.test(chan.replace(/ /g, ''))) sc += 25;
+  v.official = officialChannel(track, v);
+  if (v.official) sc += 80; // priorité absolue : la chaîne officielle de l'artiste
+  else {
+    sc -= 30; // vidéo d'un inconnu : seulement si rien d'officiel
+    const mainArtist = artist.split(/ (?:feat|ft|and|x|with) /)[0];
+    if (mainArtist && title.includes(mainArtist)) sc += 10; else sc -= 30;
+  }
   if (/official (music )?video|clip officiel|official clip|music video|video officielle|videoclip/.test(title)) sc += 30;
   // image fixe : chaînes « Topic » auto-générées, « Official Audio », visualizer…
   if (/ topic$/.test(chan) || /provided to youtube by|auto generated/.test(desc)) sc -= 40;
@@ -166,11 +180,12 @@ async function findClip(track) {
     if (!cands.length) { clipCache.set(track.id, null); return null; }
     const v = await getJSON(`https://www.googleapis.com/youtube/v3/videos?part=contentDetails&id=${cands.map(c => c.id).join(',')}&key=${YT_KEY}`);
     const durs = new Map((v.items || []).map(it => [it.id, parseIsoDuration(it.contentDetails.duration)]));
-    cands.forEach(c => { c.dur = durs.get(c.id) || 0; c.score = scoreVideo(track, c); });
+    cands.forEach((c, i) => { c.dur = durs.get(c.id) || 0; c.score = scoreVideo(track, c) + (10 - i); }); // petit bonus pour l'ordre de YouTube
     cands.sort((a, b) => b.score - a.score);
     const best = cands[0];
     // on refuse seulement ce qui n'est clairement pas le bon morceau (sinon mieux vaut un clip qu'une pochette)
-    if (songMatch(track, best) < 0.5 || best.score < -10) { clipCache.set(track.id, null); return null; }
+    // une vidéo non officielle n'est gardée que si elle est vraiment propre ; sinon la pochette
+    if (songMatch(track, best) < 0.5 || (!best.official && best.score < 25) || best.score < -10) { clipCache.set(track.id, null); return null; }
     const clip = { videoId: best.id, start: best.dur ? Math.max(20, Math.round(best.dur * 0.35)) : 45 };
     clipCache.set(track.id, clip);
     return clip;
