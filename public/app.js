@@ -5,7 +5,7 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const store = { get: k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
 
-const socket = io({ transports: ['websocket', 'polling'] });
+const socket = io({ transports: ['polling', 'websocket'], tryAllTransports: true });  // commence en HTTP puis passe en websocket si possible
 let S = null;                       // dernier état reçu
 let session = store.get('bt-session');
 let offset = 0;                     // décalage d'horloge avec le serveur
@@ -140,6 +140,7 @@ if (pathCode() && !session) { $('#joinCode').value = pathCode().toUpperCase(); s
 
 function onJoined(res, errEl) {
   if (!res || res.error) { $(errEl).textContent = (res && res.error) || 'Impossible de rejoindre.'; return; }
+  $(errEl).textContent = '';
   session = res; store.set('bt-session', res);
   history.replaceState(null, '', '/r/' + res.code);
 }
@@ -147,12 +148,14 @@ $('#createForm').addEventListener('submit', e => {
   e.preventDefault(); unlock();
   const name = $('#hostName').value.trim(); store.set('bt-name', name);
   const settings = readSettings('c'); store.set('bt-settings', settings);
-  socket.emit('room:create', { name, settings }, res => onJoined(res, '#createErr'));
+  $('#createErr').textContent = socket.connected ? '' : 'Connexion au serveur… (le serveur gratuit peut mettre jusqu\'à une minute à se réveiller)';
+  socket.timeout(60000).emit('room:create', { name, settings }, (err, res) => onJoined(err ? { error: 'Le serveur ne répond pas. Réessaie dans un instant.' } : res, '#createErr'));
 });
 $('#joinForm').addEventListener('submit', e => {
   e.preventDefault(); unlock();
   const name = $('#joinName').value.trim(); store.set('bt-name', name);
-  socket.emit('room:join', { code: $('#joinCode').value.trim().toUpperCase(), name }, res => onJoined(res, '#joinErr'));
+  $('#joinErr').textContent = socket.connected ? '' : 'Connexion au serveur…';
+  socket.timeout(60000).emit('room:join', { code: $('#joinCode').value.trim().toUpperCase(), name }, (err, res) => onJoined(err ? { error: 'Le serveur ne répond pas. Réessaie dans un instant.' } : res, '#joinErr'));
 });
 function leave() {
   socket.emit('room:leave'); stopAudio();
