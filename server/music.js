@@ -108,9 +108,16 @@ function parseIsoDuration(iso) {
 }
 
 const clipCache = new Map();
+let ytPausedUntil = 0;   // quota dépassé : on n'interroge plus YouTube jusqu'à la remise à zéro
+function nextQuotaReset() {
+  // YouTube remet le quota à zéro à minuit, heure du Pacifique (≈ 8 h ou 9 h UTC) : on attend 9 h UTC
+  const d = new Date(); d.setUTCHours(9, 5, 0, 0);
+  if (d <= new Date()) d.setUTCDate(d.getUTCDate() + 1);
+  return d.getTime();
+}
 // Trouve le clip et un point de départ proche du refrain (heuristique : ~35 % de la durée).
 async function findClip(track) {
-  if (!YT_KEY || DEMO) return null;
+  if (!YT_KEY || DEMO || Date.now() < ytPausedUntil) return null;
   if (clipCache.has(track.id)) return clipCache.get(track.id);
   try {
     const q = `${track.artist} ${track.title} official video`;
@@ -124,6 +131,7 @@ async function findClip(track) {
     return clip;
   } catch (e) {
     console.warn('YouTube :', e.message);
+    if (/HTTP 403|quota/i.test(e.message)) { ytPausedUntil = nextQuotaReset(); console.warn('Quota YouTube atteint : clips en pause jusqu\'à', new Date(ytPausedUntil).toISOString()); }
     return null;
   }
 }
@@ -203,4 +211,4 @@ async function importPlaylist(url) {
   return pl;
 }
 
-module.exports = { importPlaylist, freshPreview, findClip, cleanTitle, resolveUrl, DEMO, hasYouTube: () => !!YT_KEY };
+module.exports = { importPlaylist, freshPreview, findClip, cleanTitle, resolveUrl, DEMO, hasYouTube: () => !!YT_KEY && Date.now() >= ytPausedUntil };

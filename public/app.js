@@ -65,11 +65,34 @@ function unlock() {
 document.addEventListener('pointerdown', unlock, { once: false, passive: true });
 const audioHere = () => S && (S.settings.room === 'online' || S.hostId === S.meId);
 
-function stopAudio() {
+let preKey = null, preReady = false;   // clip préchargé : pour quel morceau, et prêt ou non
+function stopAudio(keepClip) {
   clearTimeout(audioTimer);
   try { audio.pause(); } catch {}
   if (synthStop) { synthStop(); synthStop = null; }
+  if (!keepClip && ytPlayer) { try { ytPlayer.destroy(); } catch {} ytPlayer = null; preKey = null; preReady = false; }
+}
+// Précharge le clip pendant la manche : lecture muette dans l'écran de révélation (hors champ), puis pause dès qu'il tourne.
+function prepareClip(key, clip) {
+  if (preKey === key) return;
   if (ytPlayer) { try { ytPlayer.destroy(); } catch {} ytPlayer = null; }
+  preKey = key; preReady = false;
+  $('#clipMedia').innerHTML = '<div id="yt"></div>';
+  loadYT().then(YT => {
+    if (!YT || preKey !== key) return;
+    ytPlayer = new YT.Player('yt', {
+      videoId: clip.videoId,
+      playerVars: { start: clip.start, autoplay: 1, playsinline: 1, controls: 0, rel: 0, modestbranding: 1, mute: 1 },
+      events: {
+        onReady: e => { e.target.mute(); e.target.playVideo(); },
+        onStateChange: e => {
+          if (e.data === YT.PlayerState.PLAYING && !preReady && preKey === key && show.cur !== 'reveal') {
+            preReady = true; e.target.pauseVideo(); e.target.seekTo(clip.start, true);
+          }
+        },
+      },
+    });
+  });
 }
 function playAt(preview, startAt, seed) {
   const go = () => {
@@ -116,6 +139,7 @@ const loadYT = () => ytReady || (ytReady = new Promise(res => {
   const s = document.createElement('script'); s.src = 'https://www.youtube.com/iframe_api'; document.head.appendChild(s);
   setTimeout(() => res(window.YT || null), 8000);
 }));
+loadYT();   // le lecteur YouTube se charge dès l'ouverture du jeu
 
 // ---------- connexion ----------
 async function syncClock() {
@@ -268,6 +292,7 @@ function renderRound() {
     $('#opts').innerHTML = r.options ? r.options.map((o, i) => `<button type="button" data-k="${i}">${esc(o)}</button>`).join('') : '';
     startTicker();
   }
+  if (r.pre) { try { prepareClip(key, JSON.parse(atob(r.pre))); } catch {} }
   $('#rndNo').textContent = `Morceau ${r.i + 1} / ${r.total}`;
   const sp = $('#speaker');
   sp.innerHTML = s.room === 'same'
@@ -350,11 +375,20 @@ function renderReveal() {
   const v = S.reveal; if (!v) return;
   const key = v.deezerId + ':' + (S.progress ? S.progress.i : 0);
   if (key !== revealKey) {
-    revealKey = key; roundKey = null;
-    stopAudio(); startTicker();
+    revealKey = key;
+    const preloaded = v.clip && ytPlayer && preKey === roundKey;
+    roundKey = null;
+    stopAudio(preloaded); startTicker();
     $('#floaters').innerHTML = '';
     const media = $('#clipMedia');
-    if (v.clip) {
+    if (preloaded) {
+      try {
+        ytPlayer.seekTo(v.clip.start, true);
+        if (audioHere()) { ytPlayer.unMute(); ytPlayer.setVolume(100); }
+        ytPlayer.playVideo();
+        if (audioHere()) setTimeout(() => { if (ytPlayer && ytPlayer.isMuted && ytPlayer.isMuted()) addUnmute(); }, 1200);
+      } catch {}
+    } else if (v.clip) {
       media.innerHTML = '<div id="yt"></div>';
       loadYT().then(YT => {
         if (!YT || revealKey !== key) return;

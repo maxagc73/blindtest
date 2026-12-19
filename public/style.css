@@ -123,7 +123,8 @@ main{max-width:1100px;margin:0 auto;padding:8px 16px 48px}
 .teams:empty{display:none}
 @media(max-width:760px){.game{grid-template-columns:1fr}.vinyl{max-width:160px}}
 
-/* révélation */
+/* révélation : hors champ mais chargé pendant la manche, pour que le clip se précharge */
+#s-reveal:not(.on){display:block;position:absolute;left:-300vw;top:0;width:min(1068px,100vw);visibility:hidden;pointer-events:none}
 .reveal{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:20px;align-items:start}
 .clip{position:relative;aspect-ratio:16/9;border-radius:20px;overflow:hidden;background:#0b0c1a}
 .clip iframe,.clip #yt{position:absolute;inset:0;width:100%;height:100%;border:0}
