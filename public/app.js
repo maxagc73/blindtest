@@ -91,6 +91,7 @@ function stopAudio(keepClip) {
   wantPlaying = false;
   clearTimeout(audioTimer);
   stopBegin();
+  $('#soundGate').hidden = true;
   try { audio.pause(); } catch {}
   if (synthStop) { synthStop(); synthStop = null; }
   if (!keepClip && ytPlayer) { try { ytPlayer.destroy(); } catch {} ytPlayer = null; preKey = null; preReady = false; }
@@ -162,7 +163,17 @@ function playAt(preview, startAt, seed) {
   const d = startAt - now();
   if (d > 0) audioTimer = setTimeout(go, d); else go();
 }
-$('#soundBtn').addEventListener('click', () => { $('#soundGate').hidden = true; unlock(); audio.play().catch(() => {}); if (ytPlayer) try { ytPlayer.unMute(); ytPlayer.playVideo(); } catch {} if (bgPlayer) try { bgPlayer.unMute(); bgPlayer.setVolume(vol); bgPlayer.playVideo(); } catch {} });
+// Rappel « pas de son » : n'importe quel toucher (une réponse, le bouton…) relance le son et le fait disparaître
+function retrySound() {
+  if ($('#soundGate').hidden) return;
+  $('#soundGate').hidden = true; unlock();
+  if (wantPlaying && audio.src) audio.play().catch(() => {});
+  if (bgPlayer) try { bgPlayer.unMute(); bgPlayer.setVolume(vol); bgPlayer.playVideo(); } catch {}
+  if (ytPlayer && show.cur === 'reveal' && audioHere()) try { ytPlayer.unMute(); ytPlayer.setVolume(vol); ytPlayer.playVideo(); } catch {}
+}
+$('#soundBtn').addEventListener('click', retrySound);
+document.addEventListener('pointerdown', retrySound, { passive: true });
+audio.addEventListener('playing', () => { $('#soundGate').hidden = true; });
 
 // petit synthé pour le mode démo (pas d'extrait Deezer)
 function synth(seed) {
