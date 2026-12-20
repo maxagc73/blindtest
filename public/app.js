@@ -59,7 +59,22 @@ let actx = null, synthStop = null, audioTimer = null, ytPlayer = null, unlocked 
 const SILENT = 'data:audio/wav;base64,UklGRkQDAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YSADAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA==';
 const unlockAudio = new Audio();   // élément séparé : débloquer le son ne doit jamais couper la musique en cours
 let wantPlaying = false;
-let bgPlayer = null, bgTimer = null; // lecteur YouTube invisible du mode « début »           // la musique de la manche doit-elle être en train de jouer ?
+// ---------- volume (réglé sur chaque appareil, gardé en mémoire) ----------
+let vol = store.get('bt-vol'); if (typeof vol !== 'number') vol = 100;
+let synthGain = null;
+function applyVol() {
+  try { audio.volume = vol / 100; } catch {}
+  for (const p of [typeof bgPlayer !== 'undefined' && bgPlayer, typeof ytPlayer !== 'undefined' && ytPlayer]) if (p && p.setVolume) try { p.setVolume(vol); } catch {}
+  if (synthGain) synthGain.gain.value = 0.2 * vol / 100;
+  $('#volBtn').textContent = vol === 0 ? '🔇' : vol < 50 ? '🔉' : '🔊';
+  $('#volVal').textContent = vol + ' %';
+  $('#volRange').value = vol;
+}
+$('#volBtn').addEventListener('click', e => { e.stopPropagation(); const p = $('#volPop'); p.hidden = !p.hidden; $('#volBtn').setAttribute('aria-expanded', String(!p.hidden)); });
+$('#volRange').addEventListener('input', e => { vol = +e.target.value; store.set('bt-vol', vol); applyVol(); });
+document.addEventListener('click', e => { if (!e.target.closest('.vol')) $('#volPop').hidden = true; });
+let bgPlayer = null, bgTimer = null;
+setTimeout(applyVol, 0); // lecteur YouTube invisible du mode « début »           // la musique de la manche doit-elle être en train de jouer ?
 function unlock() {
   try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state !== 'running') actx.resume(); } catch {}
   if (unlocked) return;
@@ -114,7 +129,7 @@ function playBegin(videoId, startAt, fallback, base = 0) {
   let ready = false, started = false;
   const go = () => {
     if (started || !bgPlayer) return; started = true;
-    try { bgPlayer.seekTo(base + Math.max(0, (now() - startAt) / 1000), true); bgPlayer.unMute(); bgPlayer.setVolume(100); bgPlayer.playVideo(); } catch {}
+    try { bgPlayer.seekTo(base + Math.max(0, (now() - startAt) / 1000), true); bgPlayer.unMute(); bgPlayer.setVolume(vol); bgPlayer.playVideo(); } catch {}
     setTimeout(() => { try { if (bgPlayer && (bgPlayer.isMuted() || bgPlayer.getPlayerState() !== 1)) $('#soundGate').hidden = false; } catch {} }, 1500);
   };
   loadYT().then(YT => {
@@ -143,11 +158,11 @@ function playAt(preview, startAt, seed) {
       audio.play().catch(() => { $('#soundGate').hidden = false; });
     } else synthStop = synth(seed);
   };
-  if (preview) { audio.src = preview; audio.load(); }
+  if (preview) { audio.src = preview; audio.load(); audio.volume = vol / 100; }
   const d = startAt - now();
   if (d > 0) audioTimer = setTimeout(go, d); else go();
 }
-$('#soundBtn').addEventListener('click', () => { $('#soundGate').hidden = true; unlock(); audio.play().catch(() => {}); if (ytPlayer) try { ytPlayer.unMute(); ytPlayer.playVideo(); } catch {} if (bgPlayer) try { bgPlayer.unMute(); bgPlayer.setVolume(100); bgPlayer.playVideo(); } catch {} });
+$('#soundBtn').addEventListener('click', () => { $('#soundGate').hidden = true; unlock(); audio.play().catch(() => {}); if (ytPlayer) try { ytPlayer.unMute(); ytPlayer.playVideo(); } catch {} if (bgPlayer) try { bgPlayer.unMute(); bgPlayer.setVolume(vol); bgPlayer.playVideo(); } catch {} });
 
 // petit synthé pour le mode démo (pas d'extrait Deezer)
 function synth(seed) {
@@ -156,7 +171,7 @@ function synth(seed) {
   const rnd = () => (x = x * 16807 % 2147483647) / 2147483647;
   const scale = [261.6, 293.7, 329.6, 392, 440, 523.3, 587.3, 659.3, 784, 880];
   const notes = Array.from({ length: 14 }, () => [scale[rnd() * 10 | 0], [0.25, 0.5, 0.5, 0.75, 1][rnd() * 5 | 0]]);
-  const master = actx.createGain(); master.gain.value = 0.2; master.connect(actx.destination);
+  const master = actx.createGain(); synthGain = master; master.gain.value = 0.2 * vol / 100; master.connect(actx.destination);
   let stopped = false, loop;
   const once = () => {
     if (stopped) return;
@@ -436,7 +451,7 @@ function renderReveal() {
     if (preloaded) {
       try {
         ytPlayer.seekTo(v.clip.start, true);
-        if (audioHere()) { ytPlayer.unMute(); ytPlayer.setVolume(100); }
+        if (audioHere()) { ytPlayer.unMute(); ytPlayer.setVolume(vol); }
         ytPlayer.playVideo();
         if (audioHere()) setTimeout(() => { if (ytPlayer && ytPlayer.isMuted && ytPlayer.isMuted()) addUnmute(); }, 1200);
       } catch {}
@@ -452,7 +467,7 @@ function renderReveal() {
             onReady: e => {
               e.target.playVideo();
               if (audioHere()) {
-                e.target.unMute(); e.target.setVolume(100);
+                e.target.unMute(); e.target.setVolume(vol);
                 setTimeout(() => { if (ytPlayer && ytPlayer.isMuted && ytPlayer.isMuted()) addUnmute(); }, 1200);
               }
             },

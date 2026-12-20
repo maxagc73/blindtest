@@ -13,7 +13,16 @@
 <div class="banner" id="offline" hidden>Connexion perdue… reconnexion en cours</div>
 <header>
   <a class="logo" href="/"><i></i>BLIND TEST</a>
-  <div class="roomtag" id="roomtag" hidden></div>
+  <div class="hright">
+    <div class="vol">
+      <button type="button" id="volBtn" aria-label="Volume" aria-expanded="false">🔊</button>
+      <div class="volpop" id="volPop" hidden>
+        <input type="range" id="volRange" min="0" max="100" step="1" aria-label="Volume du jeu">
+        <span id="volVal"></span>
+      </div>
+    </div>
+    <div class="roomtag" id="roomtag" hidden></div>
+  </div>
 </header>
 
 <main>
