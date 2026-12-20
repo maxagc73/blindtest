@@ -206,7 +206,3 @@ main{max-width:1100px;margin:0 auto;padding:8px 16px 48px}
   text-shadow:0 0 6px #121433,0 0 16px #7fe3ff;animation:zaptxt 1s ease-out forwards}
 @keyframes zaptxt{0%{opacity:0;transform:translate(-50%,-30%) scale(.6)}20%{opacity:1;transform:translate(-50%,-120%) scale(1.15)}100%{opacity:0;transform:translate(-50%,-220%) scale(1)}}
 
-/* grands écrans (télé, ordinateur) : tout est agrandi */
-@media (min-width:1400px){html{zoom:1.2}}
-@media (min-width:1800px){html{zoom:1.45}}
-@media (min-width:2400px){html{zoom:1.8}}

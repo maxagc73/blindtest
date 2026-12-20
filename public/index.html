@@ -8,6 +8,17 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/style.css">
+<script>
+// grands écrans : on agrandit tout, mais jamais plus que ce que la largeur ET la hauteur permettent
+(function () {
+  function fit() {
+    var z = Math.min(innerWidth / 1150, innerHeight / 900);
+    z = Math.max(1, Math.min(2.2, z));
+    document.documentElement.style.zoom = z > 1.05 ? z.toFixed(2) : '';
+  }
+  fit(); addEventListener('resize', fit);
+})();
+</script>
 </head>
 <body>
 <div class="banner" id="offline" hidden>Connexion perdue… reconnexion en cours</div>
