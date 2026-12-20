@@ -37,7 +37,7 @@ const DEFAULTS = { room: 'same', mode: 'title', answer: '4', teams: false, count
 function settingsForm(prefix, s) {
   return GROUPS.map(([k, label, opts]) => `<div class="field"><span>${label}</span><div class="seg">${opts.map(([v, t, sub]) =>
     `<label><input type="radio" name="${prefix}-${k}" value="${v}" ${String(s[k]) === v ? 'checked' : ''}>${t}${sub ? `<small>${sub}</small>` : ''}</label>`).join('')}</div></div>`).join('')
-    + `<div class="rules"><b>Points :</b> le 1<sup>er</sup> à trouver gagne 1000 pts, le dernier 400, les autres entre les deux. Réponse en moins de 2 s : <b>bonus éclair +200</b>. Mauvaise réponse : 0.</div>`;
+    + `<div class="rules"><b>Points :</b> le 1<sup>er</sup> à trouver gagne 1000 pts, chaque place suivante 100 de moins (400 minimum). Réponse en moins de 2 s : <b>bonus éclair +200</b>. Mauvaise réponse : 0.</div>`;
 }
 function readSettings(prefix) {
   const o = {};
@@ -381,6 +381,7 @@ function renderRound() {
     $('#opts').querySelectorAll('button').forEach((b, i) => { b.disabled = !!mine.done || mine.spectator; b.classList.toggle('picked', mine.choice === i); });
   }
   const fb = $('#feedback');
+  if (typed && mine.flash && zap.done !== roundKey) { zap.done = roundKey; zap($('#guessForm')); } // réponse tapée en moins de 2 s
   if (mine.spectator) { fb.textContent = 'Tu joueras dès le prochain morceau.'; fb.style.color = '#fff'; }
   else if (mine.done && mine.pts) { fb.textContent = `Bien joué, ${ordinal(mine.rank)} ! +${mine.pts} pts${mine.flash ? ' ⚡ éclair' : ''}`; fb.style.color = 'var(--sun)'; }
   else if (mine.done && r.options) { fb.textContent = 'Réponse enregistrée… verdict à la fin du morceau'; fb.style.color = '#fff'; }
@@ -426,8 +427,30 @@ function tick() {
 }
 function startTicker() { stopTicker(); tick.focused = null; ticker = setInterval(tick, 100); }
 function stopTicker() { clearInterval(ticker); ticker = null; }
+// ---------- effet « éclair » quand on répond en moins de 2 s ----------
+function zap(el) {
+  if (!el) return;
+  el.classList.remove('zap'); void el.offsetWidth; el.classList.add('zap');
+  setTimeout(() => el.classList.remove('zap'), 900);
+  const layer = document.createElement('div');
+  layer.className = 'sparks';
+  if (getComputedStyle(el).position === 'static') el.style.position = 'relative';
+  for (let i = 0; i < 14; i++) {
+    const sp = document.createElement('i'), a = (i / 14) * Math.PI * 2 + Math.random() * 0.4, d = 60 + Math.random() * 70;
+    sp.textContent = i % 3 ? '' : '⚡'; sp.className = i % 3 ? 'dot' : 'bolt';
+    sp.style.setProperty('--x', Math.cos(a) * d + 'px'); sp.style.setProperty('--y', Math.sin(a) * d + 'px');
+    sp.style.animationDelay = Math.random() * 80 + 'ms';
+    layer.appendChild(sp);
+  }
+  const t = document.createElement('b'); t.textContent = '⚡ ÉCLAIR !'; layer.appendChild(t);
+  el.appendChild(layer);
+  setTimeout(() => layer.remove(), 1100);
+}
+const isFast = () => S && S.round && now() - S.round.startAt < 2000;
+
 $('#opts').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || b.disabled) return;
+  if (isFast()) zap(b);
   b.classList.add('picked'); $('#opts').classList.add('locked');
   $('#opts').querySelectorAll('button').forEach(x => (x.disabled = true));
   socket.emit('answer', { choice: +b.dataset.k });

@@ -48,7 +48,8 @@ function buildOptions(track, pool, mode, count) {
 // Points selon l'ordre : 1er = 1000, dernier = 400, + 200 si réponse en moins de 2 s.
 // En mode "titre + artiste", chaque moitié vaut la moitié des points.
 function points({ rank, players, elapsedMs, half }) {
-  let p = players > 1 ? 400 + 600 * (players - rank) / (players - 1) : 1000;
+  // 1000 pour le 1er, puis 100 de moins par place (400 minimum) : l'écart reste raisonnable à 2 joueurs
+  let p = Math.max(400, 1000 - 100 * (rank - 1));
   const flash = elapsedMs < 2000;
   if (flash) p += 200;
   if (half) p /= 2;

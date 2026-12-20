@@ -44,8 +44,10 @@ for (let i = 0; i < 200; i++) {
 // points
 const p = (rank, players, ms, half) => points({ rank, players, elapsedMs: ms, half }).pts;
 ok(p(1, 5, 5000) === 1000, '1er');
-ok(p(5, 5, 5000) === 400, 'dernier');
-ok(p(3, 5, 5000) === 700, 'milieu');
+ok(p(5, 5, 5000) === 600, '5e sur 5');
+ok(p(2, 2, 5000) === 900, '2e sur 2 : petit écart');
+ok(p(9, 10, 5000) === 400, 'minimum 400');
+ok(p(3, 5, 5000) === 800, '3e');
 ok(p(1, 5, 1500) === 1200, 'bonus éclair');
 ok(p(1, 1, 5000) === 1000, 'seul joueur');
 ok(p(1, 4, 5000, true) === 500, 'moitié en mode titre + artiste');

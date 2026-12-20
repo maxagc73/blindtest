@@ -8,7 +8,7 @@ Un blind test multijoueur qui se joue dans le navigateur, sur téléphone, table
   - **Même pièce** : seul l'appareil de l'hôte joue la musique (branche-le sur une enceinte) et les téléphones servent de manettes.
   - **En ligne** : chaque appareil joue l'extrait, et le départ est synchronisé sur l'horloge du serveur.
 - On répond avec **4 ou 6 choix** (un seul essai) ou **en tapant** (essais illimités, les fautes de frappe sont tolérées).
-- Le 1er qui trouve gagne **1000 pts** et le dernier **400**. Une réponse en moins de 2 s rapporte un **bonus éclair de +200**.
+- Le 1er qui trouve gagne **1000 pts**, chaque place suivante **100 de moins** (400 minimum). Une réponse en moins de 2 s rapporte un **bonus éclair de +200**.
 - À la révélation, le **clip YouTube** démarre près du refrain (si une clé YouTube est configurée), avec des réactions emoji.
 - Il y a un classement par partie, un **classement global de la room** sur plusieurs parties, des équipes en option et un récap des morceaux.
 
